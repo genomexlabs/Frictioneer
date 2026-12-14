@@ -221,12 +221,44 @@ app.post('/api/v1/llm/chat', requireFirebaseAuth, async (req: AuthedRequest, res
     }
 
     if (!upstream.ok) {
-      const errText = await upstream.text().catch(() => '')
-      console.error(`[LLM Proxy] ${provider} HTTP ${upstream.status}:`, errText.slice(0, 400))
-      res.status(upstream.status).json({
-        error: errText || `Upstream ${provider} error (${upstream.status})`
-      })
-      return
+      let errText = await upstream.text().catch(() => '')
+
+      // Automatic fallback: if Tinker org doesn't support sampling on Inkling-2-Large/Medium,
+      // transparently retry with Inkling-2-Small so the user never hits a 400 error.
+      if (
+        isTinker &&
+        upstream.status === 400 &&
+        /Sampling is not supported/i.test(errText) &&
+        upstreamPayload.model !== 'thinkingmachines/Inkling-2-Small'
+      ) {
+        console.warn(
+          `[LLM Proxy] Tinker model ${String(upstreamPayload.model)} unsupported for sampling; falling back to Inkling-2-Small`
+        )
+        upstreamPayload.model = 'thinkingmachines/Inkling-2-Small'
+        const retryCtrl = new AbortController()
+        const retryTimeout = setTimeout(() => retryCtrl.abort(), 180_000)
+        try {
+          upstream = await fetch(`${baseUrl}/chat/completions`, {
+            method: 'POST',
+            headers,
+            body: JSON.stringify(upstreamPayload),
+            signal: retryCtrl.signal
+          })
+        } finally {
+          clearTimeout(retryTimeout)
+        }
+        if (!upstream.ok) {
+          errText = await upstream.text().catch(() => '')
+        }
+      }
+
+      if (!upstream.ok) {
+        console.error(`[LLM Proxy] ${provider} HTTP ${upstream.status}:`, errText.slice(0, 400))
+        res.status(upstream.status).json({
+          error: errText || `Upstream ${provider} error (${upstream.status})`
+        })
+        return
+      }
     }
 
     if (stream && upstream.body) {
