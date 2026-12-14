@@ -269,11 +269,12 @@ export const App: React.FC = () => {
     return () => clearInterval(id)
   }, [])
 
-  // GSAP ScrollSmoother + ScrollTrigger Choreography
+  // GSAP ScrollSmoother (desktop) + ScrollTrigger Choreography
   useLayoutEffect(() => {
     const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    const isMobile = window.innerWidth < 768
     const ctx = gsap.context(() => {
-      if (!reduced && wrapperRef.current && contentRef.current) {
+      if (!reduced && !isMobile && wrapperRef.current && contentRef.current) {
         smootherRef.current = ScrollSmoother.create({
           wrapper: wrapperRef.current,
           content: contentRef.current,
@@ -415,7 +416,7 @@ export const App: React.FC = () => {
 
               {/* GIANT UNOBSTRUCTED ARCHIVO 900 ITALIC WORD — ZERO TEXT ON TOP OF IT */}
               <div
-                className="absolute inset-x-0 top-[54px] flex justify-center select-none z-10"
+                className="absolute inset-x-0 top-[62px] sm:top-[54px] flex justify-center select-none z-10"
                 style={{
                   transform: `translate3d(${-mouse.x * 24}px, ${-mouse.y * 6}px, 0)`
                 }}
@@ -425,8 +426,8 @@ export const App: React.FC = () => {
                     key={mode.word}
                     className="font-poster text-white uppercase leading-none whitespace-nowrap flex"
                     style={{
-                      fontSize: 'clamp(88px, 17vw, 240px)',
-                      fontStretch: mode.word.length >= 7 ? '80%' : '96%',
+                      fontSize: 'clamp(56px, 16.5vw, 240px)',
+                      fontStretch: mode.word.length >= 7 ? '78%' : '96%',
                       letterSpacing: '-0.025em',
                       transform: 'skewX(-9deg)'
                     }}
@@ -453,33 +454,33 @@ export const App: React.FC = () => {
             </div>
 
             {/* Top Street-Poster Status Bar (NO GitHub — Proprietary Private Beta) */}
-            <header className="relative z-20 h-[62px] px-5 sm:px-8 flex items-center justify-between text-white select-none">
-              <div className="flex items-center gap-3.5 font-cond font-bold text-[15px] tracking-[0.04em]">
+            <header className="relative z-20 h-[56px] sm:h-[62px] px-4 sm:px-8 flex items-center justify-between text-white select-none">
+              <div className="hidden sm:flex items-center gap-3.5 font-cond font-bold text-[15px] tracking-[0.04em]">
                 <span>{clock}</span>
                 <svg width="18" height="11" viewBox="0 0 20 12" fill="none" className="opacity-90">
                   <path d="M2 10L6 2M8 10L12 2M14 10L18 2" stroke="white" strokeWidth="2.2" />
                 </svg>
-                <span className="hidden sm:inline">GAME STUDIO IDE</span>
+                <span>GAME STUDIO IDE</span>
               </div>
 
               <button
                 onClick={scrollToTop}
-                className="inline-flex items-center gap-2.5 font-cond font-black italic text-[32px] sm:text-[38px] tracking-[-0.02em] leading-none text-white"
+                className="inline-flex items-center gap-2 sm:gap-2.5 font-cond font-black italic text-[24px] sm:text-[38px] tracking-[-0.02em] leading-none text-white"
               >
                 <img
                   src="/logo.png"
                   alt="Frictioneer"
-                  className="w-8 h-8 sm:w-9 sm:h-9 rounded-[8px] object-cover shadow-md"
+                  className="w-7 h-7 sm:w-9 sm:h-9 rounded-[7px] sm:rounded-[8px] object-cover shadow-md"
                 />
                 <span>
-                  FRICTIONEER<sup className="text-[12px] not-italic ml-0.5 align-super">®</sup>
+                  FRICTIONEER<sup className="text-[10px] sm:text-[12px] not-italic ml-0.5 align-super">®</sup>
                 </span>
               </button>
 
-              <div className="flex items-center gap-3">
+              <div className="flex items-center gap-2 sm:gap-3">
                 <button
                   onClick={() => setWaitlistOpen(true)}
-                  className="h-[34px] px-5 rounded-full border-2 border-white font-cond font-extrabold text-[15px] tracking-[0.05em] inline-flex items-center hover:bg-white hover:text-[#111] transition-colors"
+                  className="h-[30px] sm:h-[34px] px-3.5 sm:px-5 rounded-full border-2 border-white font-cond font-extrabold text-[13px] sm:text-[15px] tracking-[0.05em] inline-flex items-center hover:bg-white hover:text-[#111] transition-colors whitespace-nowrap"
                 >
                   {waitlistEntry ? `PASS ${waitlistEntry.ticket}` : 'JOIN WAITLIST'}
                 </button>
@@ -487,15 +488,15 @@ export const App: React.FC = () => {
             </header>
 
             {/* Compact Mode Switcher Strip */}
-            <div className="relative z-20 max-w-[1260px] w-full mx-auto px-5 sm:px-8 pt-[152px] sm:pt-[206px] pb-5 flex flex-col lg:flex-row items-center lg:items-end justify-between gap-4">
-              <div className="flex items-center gap-3 text-white font-cond font-bold text-[15px]">
-                <span>{mode.idx} / 04</span>
-                <div className="flex items-center gap-1.5">
+            <div className="relative z-20 max-w-[1260px] w-full mx-auto px-4 sm:px-8 pt-[86px] sm:pt-[206px] pb-4 sm:pb-5 flex flex-col lg:flex-row items-center lg:items-end justify-between gap-3.5 sm:gap-4">
+              <div className="flex items-center justify-center flex-wrap gap-2 sm:gap-3 text-white font-cond font-bold text-[14px] sm:text-[15px]">
+                <span className="hidden sm:inline">{mode.idx} / 04</span>
+                <div className="flex items-center flex-wrap justify-center gap-1.5">
                   {HERO_MODES.map((m, i) => (
                     <button
                       key={m.id}
                       onClick={() => setModeIdx(i)}
-                      className={`h-7 px-3 rounded-full text-[12px] font-cond font-extrabold tracking-[0.06em] border transition-colors ${
+                      className={`h-7 px-2.5 sm:px-3 rounded-full text-[11px] sm:text-[12px] font-cond font-extrabold tracking-[0.06em] border transition-colors ${
                         i === modeIdx
                           ? 'bg-white text-[#111] border-white'
                           : 'border-white/50 text-white hover:bg-white/15'
@@ -507,16 +508,16 @@ export const App: React.FC = () => {
                 </div>
               </div>
 
-              <div className="flex flex-wrap items-center justify-center gap-2">
+              <div className="flex flex-wrap items-center justify-center gap-1.5 sm:gap-2">
                 {mode.chips.map((chip) => (
                   <div
                     key={chip.label}
-                    className="h-[44px] px-4 rounded-full bg-white text-[#111] shadow-[0_6px_22px_rgba(0,0,0,0.2)] flex flex-col justify-center hover:-translate-y-0.5 transition-transform"
+                    className="h-[38px] sm:h-[44px] px-3 sm:px-4 rounded-full bg-white text-[#111] shadow-[0_6px_22px_rgba(0,0,0,0.2)] flex flex-col justify-center hover:-translate-y-0.5 transition-transform"
                   >
-                    <span className="font-cond font-extrabold text-[14px] leading-tight tracking-[0.02em]">
+                    <span className="font-cond font-extrabold text-[12px] sm:text-[14px] leading-tight tracking-[0.02em]">
                       {chip.label}
                     </span>
-                    <span className="font-cond font-bold text-[11px] text-[#555] leading-tight">
+                    <span className="font-cond font-bold text-[10px] sm:text-[11px] text-[#555] leading-tight">
                       {chip.meta}
                     </span>
                   </div>
@@ -525,16 +526,16 @@ export const App: React.FC = () => {
 
               <button
                 onClick={() => setWaitlistOpen(true)}
-                className="group inline-flex items-center gap-2.5 text-white"
+                className="group inline-flex items-center gap-2 sm:gap-2.5 text-white"
               >
-                <span className="font-cond font-black italic text-[24px] sm:text-[28px] leading-none">
+                <span className="font-cond font-black italic text-[22px] sm:text-[28px] leading-none">
                   {waitlistEntry ? 'ON WAITLIST' : 'JOIN WAITLIST'}
                 </span>
-                <span className="w-[44px] h-[44px] rounded-full bg-[#111] text-white flex items-center justify-center group-hover:rotate-90 group-hover:scale-105 transition-transform duration-300 shadow-xl">
+                <span className="w-[38px] h-[38px] sm:w-[44px] sm:h-[44px] rounded-full bg-[#111] text-white flex items-center justify-center group-hover:rotate-90 group-hover:scale-105 transition-transform duration-300 shadow-xl">
                   {waitlistEntry ? (
-                    <Check className="w-5 h-5 stroke-[2.5] text-[#5EEAD4]" />
+                    <Check className="w-4 h-4 sm:w-5 sm:h-5 stroke-[2.5] text-[#5EEAD4]" />
                   ) : (
-                    <Plus className="w-5 h-5 stroke-[2.5]" />
+                    <Plus className="w-4 h-4 sm:w-5 sm:h-5 stroke-[2.5]" />
                   )}
                 </span>
               </button>
@@ -543,19 +544,19 @@ export const App: React.FC = () => {
             {/* MASSIVE FRICTIONEER IDE DASHBOARD — BRIDGES FROM HERO INTO SECTION 2 */}
             <div
               data-speed="0.96"
-              className="relative z-30 max-w-[1260px] w-full mx-auto px-5 sm:px-8 -mb-[195px]"
+              className="relative z-30 max-w-[1260px] w-full mx-auto px-3.5 sm:px-8 -mb-[92px] sm:-mb-[195px]"
             >
               <div
                 style={{
                   transform: `translate3d(${-mouse.x * 10}px, ${-mouse.y * 5}px, 0)`
                 }}
-                className="w-full rounded-[14px] border border-white/15 bg-[#0A0A0B] shadow-[0_42px_130px_rgba(0,0,0,0.82)] overflow-hidden transition-transform duration-150 ease-out"
+                className="w-full rounded-[12px] sm:rounded-[14px] border border-white/15 bg-[#0A0A0B] shadow-[0_42px_130px_rgba(0,0,0,0.82)] overflow-hidden transition-transform duration-150 ease-out"
               >
                 {/* IDE Frameless Titlebar */}
-                <div className="h-[38px] px-3.5 flex items-center justify-between border-b border-white/[0.06] bg-[#0A0A0B] text-[12px] select-none">
+                <div className="h-[36px] sm:h-[38px] px-3 sm:px-3.5 flex items-center justify-between border-b border-white/[0.06] bg-[#0A0A0B] text-[11.5px] sm:text-[12px] select-none">
                   <div className="flex items-center gap-1.5">
-                    <span className="h-[26px] px-2.5 rounded-[6px] bg-[#181819] border border-white/[0.08] text-[#F1F1F4] font-medium inline-flex items-center gap-1.5">
-                      <Monitor className="w-3.5 h-3.5 text-[#9A9AA8]" />
+                    <span className="h-[24px] sm:h-[26px] px-2 sm:px-2.5 rounded-[6px] bg-[#181819] border border-white/[0.08] text-[#F1F1F4] font-medium inline-flex items-center gap-1.5">
+                      <Monitor className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-[#9A9AA8]" />
                       <span>{mode.projectTag}</span>
                     </span>
                     <span className="h-[26px] px-2.5 rounded-[6px] text-[#787886] hidden sm:inline-flex items-center">
@@ -564,28 +565,28 @@ export const App: React.FC = () => {
                     <span className="h-[26px] px-2.5 rounded-[6px] text-[#787886] hidden md:inline-flex items-center">
                       Asset Studio
                     </span>
-                    <Plus className="w-3.5 h-3.5 text-[#646470] ml-1" />
+                    <Plus className="w-3.5 h-3.5 text-[#646470] ml-1 hidden sm:inline" />
                   </div>
 
-                  <div className="flex items-center gap-3 text-[#6E6E7B] font-mono">
+                  <div className="flex items-center gap-2.5 sm:gap-3 text-[#6E6E7B] font-mono">
                     <span
-                      className="font-sans text-[11px] px-2.5 py-0.5 rounded-full font-medium hidden sm:inline-flex items-center gap-1.5"
+                      className="font-sans text-[10.5px] sm:text-[11px] px-2 sm:px-2.5 py-0.5 rounded-full font-medium inline-flex items-center gap-1.5"
                       style={{ backgroundColor: `${mode.color}24`, color: '#ECECEF' }}
                     >
                       <span
                         className="w-1.5 h-1.5 rounded-full"
                         style={{ backgroundColor: mode.color }}
                       />
-                      Unity 6 Bridge · 127.0.0.1:8090
+                      Unity 6 Bridge
                     </span>
-                    <span>—</span>
-                    <span>□</span>
-                    <span>×</span>
+                    <span className="hidden sm:inline">—</span>
+                    <span className="hidden sm:inline">□</span>
+                    <span className="hidden sm:inline">×</span>
                   </div>
                 </div>
 
                 {/* 3-Column IDE Body */}
-                <div className="flex flex-col md:flex-row min-h-[520px] bg-[#0A0A0B]">
+                <div className="flex flex-col md:flex-row min-h-[380px] sm:min-h-[520px] bg-[#0A0A0B]">
                   {/* Left Sidebar */}
                   <div className="hidden md:flex w-[224px] shrink-0 flex-col justify-between p-3 bg-[#0A0A0B] select-none">
                     <div className="space-y-1">
@@ -833,8 +834,8 @@ export const App: React.FC = () => {
           {/* ===================================================================== */}
           {/* SECTION 2: KINETIC PHYSICS MARQUEE                                    */}
           {/* ===================================================================== */}
-          <section className="pt-[240px] pb-6 bg-[#0A0A0B]">
-            <div className="py-4 border-y border-white/[0.06] bg-[#0D0E11] overflow-hidden select-none">
+          <section className="pt-[126px] sm:pt-[240px] pb-4 sm:pb-6 bg-[#0A0A0B]">
+            <div className="py-3.5 sm:py-4 border-y border-white/[0.06] bg-[#0D0E11] overflow-hidden select-none">
               <div className="marquee-track items-center gap-10">
                 {[...TICKER_ITEMS, ...TICKER_ITEMS].map((item, idx) => (
                   <div
@@ -854,16 +855,16 @@ export const App: React.FC = () => {
           {/* ===================================================================== */}
           <section
             id="waitlist"
-            className="py-24 px-6 bg-[#0A0A0B] border-b border-white/[0.06]"
+            className="py-14 sm:py-24 px-4 sm:px-6 bg-[#0A0A0B] border-b border-white/[0.06]"
           >
             <div
               id="features"
-              className="max-w-[1160px] mx-auto grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 items-center"
+              className="max-w-[1160px] mx-auto grid grid-cols-1 lg:grid-cols-12 gap-8 sm:gap-12 items-center"
             >
               {/* Wider & Taller Multi-Model & Reasoning Effort Card */}
               <div
                 data-speed="1.03"
-                className="feature-reveal lg:col-span-7 rounded-[16px] border border-white/[0.1] bg-[#141519] p-7 sm:p-9 shadow-[0_30px_90px_rgba(0,0,0,0.65)] space-y-6"
+                className="feature-reveal lg:col-span-7 rounded-[14px] sm:rounded-[16px] border border-white/[0.1] bg-[#141519] p-5 sm:p-9 shadow-[0_30px_90px_rgba(0,0,0,0.65)] space-y-5 sm:space-y-6"
               >
                 <div className="flex items-center justify-between pb-4 border-b border-white/[0.08]">
                   <div className="flex items-center gap-3">
@@ -1037,8 +1038,8 @@ export const App: React.FC = () => {
             fontFamily='"Geist", "Inter", system-ui, sans-serif'
             monoFamily='"Geist Mono", ui-monospace, monospace'
           >
-            <div className="max-w-[1220px] mx-auto px-6 pt-16 pb-[250px] sm:pb-[290px]">
-              <div className="pb-12 border-b border-white/[0.08]">
+            <div className="max-w-[1220px] mx-auto px-5 sm:px-6 pt-12 sm:pt-16 pb-[135px] sm:pb-[290px]">
+              <div className="pb-10 sm:pb-12 border-b border-white/[0.08]">
                 {/* Footer Link Columns Only */}
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-8 text-[13px]">
                   <div className="space-y-3">

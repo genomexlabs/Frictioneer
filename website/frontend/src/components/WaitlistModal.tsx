@@ -83,7 +83,7 @@ export const WaitlistModal: React.FC<WaitlistModalProps> = ({
             exit={{ opacity: 0, scale: 0.95, y: 14 }}
             transition={{ type: 'spring', stiffness: 360, damping: 28 }}
             onClick={(e) => e.stopPropagation()}
-            className="relative w-full max-w-[820px] rounded-[18px] border border-white/[0.11] bg-[#0D0E10] shadow-[0_40px_120px_rgba(0,0,0,0.9)] overflow-hidden grid grid-cols-1 md:grid-cols-12"
+            className="relative w-full max-w-[820px] max-h-[92vh] overflow-y-auto rounded-[16px] sm:rounded-[18px] border border-white/[0.11] bg-[#0D0E10] shadow-[0_40px_120px_rgba(0,0,0,0.9)] grid grid-cols-1 md:grid-cols-12"
           >
             {/* Close Button */}
             <button
