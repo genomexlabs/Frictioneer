@@ -1,0 +1,129 @@
+@import "tailwindcss";
+
+:root {
+  --bg-chrome: #0a0a0b;
+  --bg-canvas: #131314;
+  --bg-surface: #18191b;
+  --border-subtle: rgba(255, 255, 255, 0.08);
+  --accent: #2b948b;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html {
+  font-family: 'Geist', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  background-color: var(--bg-chrome);
+  color: #ececef;
+  -webkit-font-smoothing: antialiased;
+  letter-spacing: -0.011em;
+}
+
+#smooth-wrapper {
+  overflow: hidden;
+  width: 100%;
+}
+
+#smooth-content {
+  overflow: visible;
+  width: 100%;
+  will-change: transform;
+}
+
+.font-poster {
+  font-family: 'Archivo', 'Arial Black', sans-serif;
+  font-style: italic;
+  font-weight: 900;
+}
+
+.font-cond {
+  font-family: 'Barlow Condensed', 'Arial Narrow', sans-serif;
+}
+
+code,
+pre,
+.font-mono {
+  font-family: 'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+button:not(:disabled),
+a[href] {
+  cursor: pointer;
+}
+
+/* Torn zig-zag paper receipt bottom edge (FIGGO-inspired) */
+.receipt-torn {
+  position: relative;
+}
+
+.receipt-torn::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -10px;
+  height: 10px;
+  background:
+    linear-gradient(135deg, #f6f6f4 5px, transparent 0) 0 0 / 10px 10px repeat-x,
+    linear-gradient(225deg, #f6f6f4 5px, transparent 0) 0 0 / 10px 10px repeat-x;
+}
+
+/* Repeating barcode strip */
+.receipt-barcode {
+  height: 40px;
+  background: repeating-linear-gradient(
+    90deg,
+    #111 0px,
+    #111 2px,
+    transparent 2px,
+    transparent 4px,
+    #111 4px,
+    #111 5px,
+    transparent 5px,
+    transparent 8px,
+    #111 8px,
+    #111 11px,
+    transparent 11px,
+    transparent 13px,
+    #111 13px,
+    #111 14px,
+    transparent 14px,
+    transparent 17px
+  );
+}
+
+.dither-overlay {
+  background-image: radial-gradient(rgba(0, 0, 0, 0.24) 1px, transparent 1px);
+  background-size: 4px 4px;
+}
+
+@keyframes ticker-marquee {
+  0% {
+    transform: translate3d(0, 0, 0);
+  }
+  100% {
+    transform: translate3d(-50%, 0, 0);
+  }
+}
+
+.marquee-track {
+  display: flex;
+  width: max-content;
+  animation: ticker-marquee 30s linear infinite;
+}
+
+.marquee-track:hover {
+  animation-play-state: paused;
+}
+
+.bento-card {
+  position: relative;
+  overflow: hidden;
+  transition: border-color 0.25s ease, transform 0.3s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.bento-card:hover {
+  border-color: rgba(94, 234, 212, 0.32);
+  transform: translateY(-2px);
+}
