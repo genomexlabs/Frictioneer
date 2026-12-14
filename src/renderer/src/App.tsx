@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react'
+import React, { useEffect, useRef, useState } from 'react'
 import { TitleBar } from './components/TitleBar'
 import { Sidebar } from './components/Sidebar'
 import { NewThreadView } from './components/NewThreadView'
@@ -8,13 +8,22 @@ import { SettingsView } from './components/SettingsView'
 import { CaptainModal } from './components/CaptainModal'
 import { OnboardingFlow } from './components/OnboardingFlow'
 import { subscribeAuthState } from './lib/firebase'
+import { fetchCloudCredentials } from './lib/backendClient'
 import { useStudioStore } from './store/useStudioStore'
 
 export const App: React.FC = () => {
-  const { topTabs, activeTopTabId, activeTheme, setDefaultProjectsRoot, setAuthUser } =
-    useStudioStore()
+  const {
+    topTabs,
+    activeTopTabId,
+    activeTheme,
+    authUser,
+    setDefaultProjectsRoot,
+    setAuthUser,
+    hydrateThreadsFromCloud
+  } = useStudioStore()
   const [authChecked, setAuthChecked] = useState(false)
   const [showOnboarding, setShowOnboarding] = useState(false)
+  const hydratedUidRef = useRef<string | null>(null)
 
   useEffect(() => {
     const saved = localStorage.getItem('Frictioneer_auth_user')
@@ -47,6 +56,46 @@ export const App: React.FC = () => {
     })
     return () => unsub()
   }, [setAuthUser])
+
+  useEffect(() => {
+    if (authUser?.uid && hydratedUidRef.current !== authUser.uid) {
+      hydratedUidRef.current = authUser.uid
+      hydrateThreadsFromCloud(authUser.uid)
+
+      // Hydrate encrypted credentials from Render cloud vault (if configured)
+      fetchCloudCredentials()
+        .then(async (cloudCreds) => {
+          if (!cloudCreds || !window.Frictioneer?.creds) return
+          const localRes = await window.Frictioneer.creds.get()
+          const merged = { ...localRes.credentials }
+          let changed = false
+          const keys = [
+            'tinkerApiKey',
+            'tinkerBaseUrl',
+            'openRouterApiKey',
+            'tripoApiKey',
+            'meshyApiKey',
+            'defaultProjectsRoot'
+          ] as const
+          for (const k of keys) {
+            if (!merged[k] && cloudCreds[k]) {
+              merged[k] = cloudCreds[k]!
+              changed = true
+            }
+          }
+          if (changed) {
+            await window.Frictioneer.creds.save(merged)
+            if (merged.defaultProjectsRoot) {
+              setDefaultProjectsRoot(merged.defaultProjectsRoot)
+            }
+          }
+        })
+        .catch(() => {})
+    }
+    if (!authUser) {
+      hydratedUidRef.current = null
+    }
+  }, [authUser, hydrateThreadsFromCloud, setDefaultProjectsRoot])
 
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', activeTheme)

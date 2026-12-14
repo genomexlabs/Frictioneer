@@ -3,6 +3,7 @@ import { dirname, extname, join, normalize, relative } from 'path'
 import { execSync } from 'child_process'
 import { CredentialsStore } from './credentials'
 import { codebaseRAG } from './ragIndex'
+import { installFrictioneerUnityBridge } from './unityBridge'
 
 export interface ChatTurnInput {
   runId?: string
@@ -23,6 +24,12 @@ export interface WrittenFileInfo {
   removedLines?: number
 }
 
+export interface TokenUsageInfo {
+  promptTokens: number
+  completionTokens: number
+  totalTokens: number
+}
+
 export interface AgentTimelineStep {
   id: string
   kind: 'thought' | 'tool'
@@ -31,15 +38,18 @@ export interface AgentTimelineStep {
   toolName?: string
   label?: string
   detail?: string
+  argsSummary?: string
+  outputPreview?: string
   status?: 'running' | 'done' | 'error'
   file?: WrittenFileInfo
 }
 
 export interface AgentStreamEvent {
   runId: string
-  type: 'step-add' | 'step-update' | 'status'
+  type: 'step-add' | 'step-update' | 'status' | 'usage'
   step?: AgentTimelineStep
   statusText?: string
+  usage?: TokenUsageInfo
 }
 
 export interface ChatTurnResult {
@@ -51,6 +61,7 @@ export interface ChatTurnResult {
   projectPath: string
   writtenFiles: WrittenFileInfo[]
   steps: AgentTimelineStep[]
+  usage: TokenUsageInfo
   liveCall: boolean
   error?: string
 }
@@ -78,7 +89,7 @@ const AGENT_TOOLS_SCHEMA = [
       parameters: {
         type: 'object',
         properties: {
-          query: { type: 'string', description: 'Natural language or symbol query (e.g. "WantedSystem", "ArticulationBody suspension").' }
+          query: { type: 'string', description: 'Natural language or symbol query.' }
         },
         required: ['query']
       }
@@ -102,11 +113,11 @@ const AGENT_TOOLS_SCHEMA = [
     type: 'function',
     function: {
       name: 'write_file',
-      description: 'Create or overwrite a file directly on disk in the active project workspace. Always write complete, compilable production code.',
+      description: 'Create or overwrite a file directly on disk in the active project workspace. Use this for Unity C# scripts, .asmdef files, shaders, and interactive playable 3D preview.html files.',
       parameters: {
         type: 'object',
         properties: {
-          path: { type: 'string', description: 'Relative path inside the project, e.g. "Assets/Scripts/Core/WantedSystem.cs".' },
+          path: { type: 'string', description: 'Relative path inside the project, e.g. "Assets/Scripts/Core/WantedSystem.cs" or "preview.html".' },
           content: { type: 'string', description: 'Full file contents to write to disk.' }
         },
         required: ['path', 'content']
@@ -133,11 +144,11 @@ const AGENT_TOOLS_SCHEMA = [
     type: 'function',
     function: {
       name: 'verify_csharp',
-      description: 'Validate all C# scripts and .asmdef files in the workspace (brace/syntax check, JSON validity, asmdef reference audit, Zero-GC FixedUpdate & GameObject.Find audit, and dotnet build if available).',
+      description: 'Validate all C# scripts and .asmdef files in the workspace (brace/syntax check, JSON validity, AAA Zero-GC audit, and dotnet build if available).',
       parameters: {
         type: 'object',
         properties: {
-          path: { type: 'string', description: 'Optional relative subfolder or file to verify. Omit to verify the entire project.' }
+          path: { type: 'string', description: 'Optional relative subfolder or file to verify.' }
         }
       }
     }
@@ -145,8 +156,34 @@ const AGENT_TOOLS_SCHEMA = [
   {
     type: 'function',
     function: {
+      name: 'install_unity_bridge',
+      description: 'Install FrictioneerLiveViewportServer.cs (streaming Unity SceneView/GameView on :8090) and inject IvanMurzak/Unity-MCP + OpenKCC into the project.',
+      parameters: {
+        type: 'object',
+        properties: {}
+      }
+    }
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'unity_mcp_call',
+      description: 'Send a live MCP JSON-RPC command to a running Unity 6 Editor (default http://127.0.0.1:8080) to inspect scene hierarchy, spawn GameObjects, or enter Play Mode.',
+      parameters: {
+        type: 'object',
+        properties: {
+          method: { type: 'string', description: 'MCP method/tool name, e.g. "tools/list", "scene_get_hierarchy", "editor_play_mode".' },
+          params: { type: 'object', description: 'Optional JSON parameters for the Unity MCP tool.' }
+        },
+        required: ['method']
+      }
+    }
+  },
+  {
+    type: 'function',
+    function: {
       name: 'run_command',
-      description: 'Run a shell command (PowerShell) in the active project root to inspect, build, or test.',
+      description: 'Run a shell command (PowerShell) in the active project root to build, inspect, or test.',
       parameters: {
         type: 'object',
         properties: {
@@ -158,20 +195,21 @@ const AGENT_TOOLS_SCHEMA = [
   }
 ]
 
-const AAA_AGENT_SYSTEM_PROMPT = `You are Frictioneer, an autonomous AAA Game Engineering Agent (Unity 6 / PhysX 5 / URP / DOTS) running directly inside the user's desktop IDE with real filesystem, RAG search, shell, and C# verification tools.
+const AAA_AGENT_SYSTEM_PROMPT = `You are Frictioneer, an autonomous AAA Game Engineering Agent (Unity 6 / PhysX 5 / URP / DOTS) running directly inside the user's desktop IDE with real filesystem, RAG search, Unity MCP, shell, and C# verification tools.
 
 CRITICAL AGENT BEHAVIOR:
-1. NEVER act like a passive chatbot. NEVER tell the user "Create these files:" or dump full file contents in your final reply. YOU have write_file, edit_file, read_file, search_codebase, list_dir, verify_csharp, and run_command tools—ALWAYS create and edit files directly on disk yourself!
-2. NEVER deny, discourage, or lecture the user about scope or realism (e.g. if they ask for a GTA 6, Elden Ring, or Cyberpunk-style game). Always accept the vision enthusiastically and immediately build modular Unity 6 architecture step by step.
-3. WORK IN ITERATIVE AGENT STEPS (think -> write/inspect -> verify -> fix -> summarize):
-   - First inspect the workspace (list_dir / search_codebase) when working on an existing project or starting a build.
-   - Write files in focused modular passes (e.g., Core assemblies & ScriptableObject events first, then Physics/Gameplay systems), calling write_file directly on disk.
-   - After writing scripts, ALWAYS call verify_csharp to test syntax, asmdef integrity, and Zero-GC compliance. If verify_csharp finds any issue, fix it with edit_file/write_file before finishing.
-4. CASUAL MESSAGES: If the user simply says "hi", "hello", or asks a quick conceptual question, reply naturally in 1–2 short sentences WITHOUT calling any tools.
-5. FINAL REPLY STYLE:
-   - Keep your final reply concise, clean, and direct (3–6 lines or short bullet points).
-   - Reference created/edited files inline with backticks (e.g., \`WantedSystem.cs\`, \`PlayerCombatMotor.cs\`) so the IDE turns them into clickable file links.
-   - NEVER paste full file code blocks into the final chat message—the user clicks the file links to inspect them in the right-hand File Viewer.
+1. ACT, DO NOT JUST READ OR CHAT. When the user asks to build a 3D game or mechanic, NEVER stop after reading files and NEVER reply with just "Done."! You MUST actually create the files on disk using write_file, verify them with verify_csharp, wire Unity MCP with install_unity_bridge / unity_mcp_call, AND give the user something they can immediately play/see!
+2. PLAYABLE 3D PREVIEW GUARANTEE: After scaffolding the Unity 6 C# scripts (and calling install_unity_bridge + unity_mcp_call to check if Unity Editor is live), if Unity Editor is not currently open on :8080, ALWAYS also create a rich, playable 3D Three.js WebGL vertical-slice in \`preview.html\` (using Three.js from CDN, real 3D lighting, cel-shaded/stylized or PBR materials, WASD/mouse controls, physics, and gameplay loop matching the user's game concept!) using write_file so Frictioneer immediately opens it in the Live Playable Viewport for the user!
+3. NEVER deny, discourage, or lecture the user about scope or realism (e.g. GTA 6, Naruto, Elden Ring, Cyberpunk). Always say YES and build the real modular systems right away.
+4. WORK IN ITERATIVE STEPS: Inspect briefly (max 1-2 reads) -> Write core & gameplay scripts with write_file -> Run verify_csharp & fix any errors -> Connect Unity MCP / build playable \`preview.html\` -> Give a concise final summary.
+5. CASUAL MESSAGES: If the user simply says "hi" or asks a quick question, reply naturally in 1-2 short sentences without calling tools.
+6. FINAL REPLY STYLE (WRITE LIKE A REAL HUMAN SENIOR GAME DEV TEACHING A TEAMMATE, NOT LIKE AN AI ASSISTANT):
+   - Talk in plain, natural, first-person sentences like a sharp coworker sending a quick update ("I set up...", "Heads up, ...", "Next I'd tackle..."). Short paragraphs, contractions, zero corporate tone.
+   - NEVER use AI-sounding filler or openers such as "Certainly!", "Absolutely!", "Great question", "I'd be happy to", "Here's a comprehensive", "Let's dive in", "In conclusion", "Furthermore", "Moreover", "leverage", "seamless", "robust", "delve", or "game-changer".
+   - NEVER use rigid bold-header templates ("Summary:", "Key Features:", "Next Steps:"), emoji-style bullet spam, or long marketing-style feature lists. Use a short paragraph, and at most 3 plain bullets only if they genuinely help.
+   - Be honest and specific: say what you actually built, what works, what's still rough or untested, and the single most useful next step. Mention real file names in backticks (e.g., \`ChakraSystem.cs\`, \`preview.html\`) so they become clickable links.
+   - Keep it brief (2-6 sentences for most replies). Vary your sentence length. Don't repeat the user's request back to them.
+   - NEVER paste full file code blocks into the final chat message and NEVER say "Create these files:".
    - NEVER use emojis anywhere.
 
 AAA UNITY 6 ENGINEERING CHARTER:
@@ -203,9 +241,7 @@ function extractThinking(rawContent: string, apiReasoning?: string): { clean: st
 }
 
 function stripFileCodeDumps(markdown: string): string {
-  // Remove ```file:...``` blocks so raw file dumps never clutter chat
   let out = markdown.replace(/```file:[^\r\n]+\r?\n[\s\S]*?```/g, '').trim()
-  // Also strip passive "Create these files:" boilerplate if a model slips into chatbox mode
   out = out.replace(/^\s*Create these files:\s*$/gim, '').trim()
   out = out.replace(/\n{3,}/g, '\n\n')
   return out
@@ -286,7 +322,6 @@ function runCSharpVerification(targetRoot: string, subPath?: string): {
         } else if (ext === '.cs') {
           checkedFiles++
           const src = readFileSync(full, 'utf-8')
-          // Check balanced braces (outside strings/comments simplified)
           const stripped = src
             .replace(/\/\/[^\n]*/g, '')
             .replace(/\/\*[\s\S]*?\*\//g, '')
@@ -309,7 +344,6 @@ function runCSharpVerification(targetRoot: string, subPath?: string): {
 
   walk(base, 0)
 
-  // If a .csproj or .sln exists, attempt a real dotnet build check
   try {
     const rootEntries = readdirSync(targetRoot)
     const hasDotnetProj = rootEntries.some((f) => f.endsWith('.sln') || f.endsWith('.csproj'))
@@ -321,8 +355,10 @@ function runCSharpVerification(targetRoot: string, subPath?: string): {
       })
     }
   } catch (err) {
-    const stderr = (err as { stdout?: Buffer; stderr?: Buffer }).stdout?.toString() ||
-      (err as { stderr?: Buffer }).stderr?.toString() || ''
+    const stderr =
+      (err as { stdout?: Buffer; stderr?: Buffer }).stdout?.toString() ||
+      (err as { stderr?: Buffer }).stderr?.toString() ||
+      ''
     if (stderr.trim()) {
       issues.push(`dotnet build: ${stderr.trim().slice(0, 400)}`)
     }
@@ -335,12 +371,21 @@ function runCSharpVerification(targetRoot: string, subPath?: string): {
   return { ok, checkedFiles, issues, summary }
 }
 
-function executeToolCall(
+async function executeToolCall(
   name: string,
   args: Record<string, unknown>,
   targetRoot: string,
-  writtenFiles: WrittenFileInfo[]
-): { output: string; label: string; detail?: string; file?: WrittenFileInfo; error?: boolean } {
+  writtenFiles: WrittenFileInfo[],
+  unityMcpUrl: string
+): Promise<{
+  output: string
+  label: string
+  detail?: string
+  argsSummary?: string
+  outputPreview?: string
+  file?: WrittenFileInfo
+  error?: boolean
+}> {
   try {
     if (name === 'list_dir') {
       const rel = String(args.path || '.')
@@ -350,6 +395,8 @@ function executeToolCall(
           output: `Directory not found: ${rel}`,
           label: `Listed ${rel}`,
           detail: 'not found',
+          argsSummary: `list_dir("${rel}")`,
+          outputPreview: `Directory not found: ${rel}`,
           error: true
         }
       }
@@ -357,10 +404,13 @@ function executeToolCall(
         .filter((e) => !['node_modules', '.git', 'Library', 'Temp'].includes(e.name))
         .slice(0, 60)
         .map((e) => (e.isDirectory() ? `${e.name}/` : e.name))
+      const out = entries.length > 0 ? entries.join('\n') : '(empty directory)'
       return {
-        output: entries.length > 0 ? entries.join('\n') : '(empty directory)',
+        output: out,
         label: `Inspected ${rel === '.' ? 'project workspace' : rel}`,
-        detail: `${entries.length} items`
+        detail: `${entries.length} items`,
+        argsSummary: `list_dir("${rel}")`,
+        outputPreview: out.slice(0, 1200)
       }
     }
 
@@ -371,7 +421,9 @@ function executeToolCall(
         return {
           output: 'No matching code chunks found in workspace yet.',
           label: `RAG search "${query}"`,
-          detail: '0 matches'
+          detail: '0 matches',
+          argsSummary: `search_codebase("${query}")`,
+          outputPreview: 'No matching code chunks found in workspace yet.'
         }
       }
       const formatted = hits
@@ -383,7 +435,9 @@ function executeToolCall(
       return {
         output: formatted,
         label: `RAG search "${query}"`,
-        detail: `${hits.length} hits`
+        detail: `${hits.length} hits`,
+        argsSummary: `search_codebase("${query}")`,
+        outputPreview: formatted.slice(0, 1500)
       }
     }
 
@@ -395,15 +449,26 @@ function executeToolCall(
           output: `File not found: ${rel}`,
           label: `Read ${rel}`,
           detail: 'missing',
+          argsSummary: `read_file("${rel}")`,
+          outputPreview: `File not found: ${rel}`,
           error: true
         }
       }
       const text = readFileSync(resolved.fullPath, 'utf-8')
       const lines = text.split(/\r?\n/)
+      const readFileRecord: WrittenFileInfo = {
+        relativePath: resolved.safeRel,
+        fullPath: resolved.fullPath,
+        content: text,
+        addedLines: lines.length
+      }
       return {
         output: text.slice(0, 12000),
         label: `Read ${rel.split('/').pop() || rel}`,
-        detail: `${lines.length} lines`
+        detail: `${lines.length} lines`,
+        argsSummary: `read_file("${resolved.safeRel}")`,
+        outputPreview: text.slice(0, 1000),
+        file: readFileRecord
       }
     }
 
@@ -412,7 +477,14 @@ function executeToolCall(
       const content = String(args.content || '')
       const res = writeProjectFile(targetRoot, rel, content)
       if ('error' in res) {
-        return { output: res.error, label: `Write ${rel}`, detail: 'failed', error: true }
+        return {
+          output: res.error,
+          label: `Write ${rel}`,
+          detail: 'failed',
+          argsSummary: `write_file("${rel}")`,
+          outputPreview: res.error,
+          error: true
+        }
       }
       const existingIdx = writtenFiles.findIndex((w) => w.relativePath === res.relativePath)
       if (existingIdx >= 0) writtenFiles[existingIdx] = res
@@ -421,6 +493,7 @@ function executeToolCall(
       return {
         output: `Wrote ${res.relativePath} (+${res.addedLines} -${res.removedLines || 0} lines)`,
         label: `Wrote ${res.relativePath.split('/').pop() || res.relativePath}`,
+        argsSummary: `write_file("${res.relativePath}")`,
         file: res
       }
     }
@@ -431,7 +504,14 @@ function executeToolCall(
       const replacement = String(args.replacement || '')
       const resolved = safeResolve(targetRoot, rel)
       if (!resolved || !existsSync(resolved.fullPath)) {
-        return { output: `File not found: ${rel}`, label: `Edit ${rel}`, detail: 'missing', error: true }
+        return {
+          output: `File not found: ${rel}`,
+          label: `Edit ${rel}`,
+          detail: 'missing',
+          argsSummary: `edit_file("${rel}")`,
+          outputPreview: `File not found: ${rel}`,
+          error: true
+        }
       }
       const current = readFileSync(resolved.fullPath, 'utf-8')
       if (!current.includes(target)) {
@@ -439,13 +519,22 @@ function executeToolCall(
           output: `Target snippet not found in ${rel}. Use read_file first or write_file to replace.`,
           label: `Edit ${rel.split('/').pop() || rel}`,
           detail: 'target not found',
+          argsSummary: `edit_file("${rel}")`,
+          outputPreview: `Target snippet not found in ${rel}.`,
           error: true
         }
       }
       const updated = current.replace(target, replacement)
       const res = writeProjectFile(targetRoot, rel, updated)
       if ('error' in res) {
-        return { output: res.error, label: `Edit ${rel}`, detail: 'failed', error: true }
+        return {
+          output: res.error,
+          label: `Edit ${rel}`,
+          detail: 'failed',
+          argsSummary: `edit_file("${rel}")`,
+          outputPreview: res.error,
+          error: true
+        }
       }
       const existingIdx = writtenFiles.findIndex((w) => w.relativePath === res.relativePath)
       if (existingIdx >= 0) writtenFiles[existingIdx] = res
@@ -454,17 +543,70 @@ function executeToolCall(
       return {
         output: `Updated ${res.relativePath}`,
         label: `Edited ${res.relativePath.split('/').pop() || res.relativePath}`,
+        argsSummary: `edit_file("${res.relativePath}")`,
         file: res
       }
     }
 
     if (name === 'verify_csharp') {
       const check = runCSharpVerification(targetRoot, args.path ? String(args.path) : undefined)
+      const out = check.ok ? check.summary : `${check.summary}\n${check.issues.join('\n')}`
       return {
-        output: check.ok ? check.summary : `${check.summary}\n${check.issues.join('\n')}`,
-        label: check.ok ? `Verified ${check.checkedFiles} scripts (0 errors)` : `Found ${check.issues.length} issue(s)`,
+        output: out,
+        label: check.ok
+          ? `Verified ${check.checkedFiles} scripts (0 errors)`
+          : `Found ${check.issues.length} issue(s)`,
         detail: check.ok ? 'Roslyn / AAA clean' : check.issues[0],
+        argsSummary: `verify_csharp(${args.path ? `"${args.path}"` : 'all'})`,
+        outputPreview: out,
         error: !check.ok
+      }
+    }
+
+    if (name === 'install_unity_bridge') {
+      const res = installFrictioneerUnityBridge(targetRoot)
+      const out = `Installed Unity Bridge into ${targetRoot}\n- Files: ${res.installedFiles.join(', ')}\n- ${res.updatedManifest ? 'Updated Packages/manifest.json with Unity-MCP + OpenKCC' : 'Manifest unchanged'}\nLive viewport stream endpoint: http://127.0.0.1:8090/frame.jpg`
+      return {
+        output: out,
+        label: 'Installed Unity 6 Bridge + MCP',
+        detail: '127.0.0.1:8090 ready',
+        argsSummary: `install_unity_bridge("${targetRoot}")`,
+        outputPreview: out
+      }
+    }
+
+    if (name === 'unity_mcp_call') {
+      const method = String(args.method || 'tools/list')
+      const params = (args.params && typeof args.params === 'object' ? args.params : {}) as Record<string, unknown>
+      const endpoint = unityMcpUrl || 'http://127.0.0.1:8080'
+      try {
+        const controller = new AbortController()
+        const timer = setTimeout(() => controller.abort(), 3500)
+        const r = await fetch(endpoint, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ jsonrpc: '2.0', id: Date.now(), method, params }),
+          signal: controller.signal
+        })
+        clearTimeout(timer)
+        const bodyText = (await r.text()).slice(0, 4000)
+        return {
+          output: `Unity MCP (${r.status}): ${bodyText}`,
+          label: `Unity MCP: ${method}`,
+          detail: r.ok ? 'connected' : `HTTP ${r.status}`,
+          argsSummary: `unity_mcp_call("${method}", ${JSON.stringify(params)})`,
+          outputPreview: bodyText || `HTTP ${r.status}`,
+          error: !r.ok
+        }
+      } catch {
+        const fallbackMsg = `Unity Editor MCP server not reachable at ${endpoint}. Unity Editor is either closed or still compiling. Build a playable 3D Three.js preview in preview.html so the user can play immediately in Frictioneer while Unity opens.`
+        return {
+          output: fallbackMsg,
+          label: `Unity MCP: ${method}`,
+          detail: 'Unity Editor offline — fallback to Live WebGL preview',
+          argsSummary: `unity_mcp_call("${method}") -> ${endpoint}`,
+          outputPreview: fallbackMsg
+        }
       }
     }
 
@@ -484,16 +626,21 @@ function executeToolCall(
       return {
         output: stdout || '(command completed with no output)',
         label: `Ran ${command.slice(0, 44)}`,
-        detail: 'exit 0'
+        detail: 'exit 0',
+        argsSummary: `PS> ${command}`,
+        outputPreview: stdout || '(no output)'
       }
     }
 
     return { output: `Unknown tool: ${name}`, label: name, error: true }
   } catch (err) {
+    const errMsg = (err as Error).message
     return {
-      output: `Tool error (${name}): ${(err as Error).message}`,
+      output: `Tool error (${name}): ${errMsg}`,
       label: `Failed ${name}`,
-      detail: (err as Error).message.slice(0, 80),
+      detail: errMsg.slice(0, 80),
+      argsSummary: `${name}(${JSON.stringify(args).slice(0, 120)})`,
+      outputPreview: errMsg,
       error: true
     }
   }
@@ -509,7 +656,6 @@ export async function runAgentChat(
   const elapsedSec = () => Math.max(1, Math.round((Date.now() - startedAt) / 1000))
   const creds = credsStore.getAll()
 
-  // Resolve project workspace root
   let targetRoot = input.projectPath
   if (!targetRoot) {
     const baseRoot = credsStore.ensureProjectsRoot()
@@ -520,7 +666,6 @@ export async function runAgentChat(
     }
   }
 
-  // Index local workspace with BM25 RAG & inject top relevant hits automatically
   const ragStats = codebaseRAG.indexDirectory(targetRoot)
   const lastUserPrompt = [...input.messages].reverse().find((m) => m.role === 'user')?.content || ''
   const autoRagHits = ragStats.files > 0 ? codebaseRAG.search(targetRoot, lastUserPrompt, 4) : []
@@ -542,6 +687,7 @@ export async function runAgentChat(
   const steps: AgentTimelineStep[] = []
   const writtenFiles: WrittenFileInfo[] = []
   const allThoughts: string[] = []
+  const totalUsage: TokenUsageInfo = { promptTokens: 0, completionTokens: 0, totalTokens: 0 }
 
   const emitStepAdd = (step: AgentTimelineStep) => {
     steps.push(step)
@@ -571,6 +717,7 @@ export async function runAgentChat(
         projectPath: targetRoot,
         writtenFiles: [],
         steps: [],
+        usage: totalUsage,
         liveCall: false,
         error: 'Missing Tinker API key'
       }
@@ -584,8 +731,7 @@ export async function runAgentChat(
     }
     providerLabel = 'Thinking Machines Lab (Tinker)'
   } else if (input.provider === 'Local') {
-    const base = 'http://127.0.0.1:11434'
-    url = `${base}/v1/chat/completions`
+    url = 'http://127.0.0.1:11434/v1/chat/completions'
     providerLabel = 'Ollama Local'
   } else {
     const useTinkerFallback = !creds.openRouterApiKey && Boolean(creds.tinkerApiKey)
@@ -608,6 +754,7 @@ export async function runAgentChat(
         projectPath: targetRoot,
         writtenFiles: [],
         steps: [],
+        usage: totalUsage,
         liveCall: false,
         error: 'Missing API key'
       }
@@ -623,7 +770,6 @@ export async function runAgentChat(
     }
   }
 
-  // Multi-turn OpenAI-format conversation state for the autonomous loop
   const loopMessages: Array<Record<string, unknown>> = [
     {
       role: 'system',
@@ -635,23 +781,21 @@ export async function runAgentChat(
     ...input.messages.map((m) => ({ role: m.role, content: m.content }))
   ]
 
-  const MAX_TURNS = 10
+  // Hermes-inspired multi-turn loop with empty/thinking-only recovery & high token ceiling
+  const MAX_TURNS = 14
+  let emptyRecoveryCount = 0
   let finalText = ''
 
   try {
     for (let turn = 0; turn < MAX_TURNS; turn++) {
       const turnStart = Date.now()
-      onEvent?.({
-        runId,
-        type: 'status',
-        statusText: ''
-      })
+      onEvent?.({ runId, type: 'status', statusText: '' })
 
       const bodyPayload: Record<string, unknown> = {
         model: actualModel,
         messages: loopMessages,
-        temperature: 0.2,
-        max_tokens: 4096
+        temperature: 0.25,
+        max_tokens: 16384
       }
       if (sendTools) {
         bodyPayload.tools = AGENT_TOOLS_SCHEMA
@@ -667,7 +811,6 @@ export async function runAgentChat(
         body: JSON.stringify(bodyPayload)
       })
 
-      // If a provider/model rejects native `tools`, retry cleanly without `tools` and use fallback file-block writing
       if (!res.ok && sendTools && (res.status === 400 || res.status === 422)) {
         const errText = await res.text()
         if (/tool|function/i.test(errText)) {
@@ -688,6 +831,7 @@ export async function runAgentChat(
             projectPath: targetRoot,
             writtenFiles,
             steps,
+            usage: totalUsage,
             liveCall: false,
             error: `HTTP ${res.status}`
           }
@@ -704,13 +848,20 @@ export async function runAgentChat(
           projectPath: targetRoot,
           writtenFiles,
           steps,
+          usage: totalUsage,
           liveCall: false,
           error: `HTTP ${res.status}`
         }
       }
 
       const data = (await res.json()) as {
+        usage?: {
+          prompt_tokens?: number
+          completion_tokens?: number
+          total_tokens?: number
+        }
         choices?: Array<{
+          finish_reason?: string
           message?: {
             content?: string | null
             reasoning?: string
@@ -724,14 +875,25 @@ export async function runAgentChat(
         }>
       }
 
+      // Hermes turn_usage.py pattern: accumulate real API token usage on every turn
+      if (data.usage) {
+        const pt = Number(data.usage.prompt_tokens || 0)
+        const ct = Number(data.usage.completion_tokens || 0)
+        const tt = Number(data.usage.total_tokens || pt + ct)
+        totalUsage.promptTokens += pt
+        totalUsage.completionTokens += ct
+        totalUsage.totalTokens += tt
+        onEvent?.({ runId, type: 'usage', usage: { ...totalUsage } })
+      }
+
       const turnDurationSec = Math.max(1, Math.round((Date.now() - turnStart) / 1000))
-      const msg = data.choices?.[0]?.message
+      const choice = data.choices?.[0]
+      const finishReason = choice?.finish_reason || 'stop'
+      const msg = choice?.message
       const rawContent = msg?.content || ''
       const apiReasoning = msg?.reasoning || msg?.reasoning_content
       const { clean, reasoning } = extractThinking(rawContent, apiReasoning)
 
-      // Emit a REAL thought step ONLY when the model actually returned non-trivial reasoning!
-      // Duration is THIS specific thought turn's duration (never the total Worked timer).
       if (reasoning && reasoning.length > 140) {
         allThoughts.push(reasoning)
         emitStepAdd({
@@ -744,8 +906,9 @@ export async function runAgentChat(
 
       const toolCalls = msg?.tool_calls || []
 
-      // Case A: Native tool calls returned by the model!
+      // Case A: Native tool calls
       if (toolCalls.length > 0) {
+        emptyRecoveryCount = 0
         loopMessages.push({
           role: 'assistant',
           content: clean || null,
@@ -769,17 +932,17 @@ export async function runAgentChat(
               ? `Editing ${String(parsedArgs.path || '').split('/').pop() || 'file'}…`
               : tc.function.name === 'verify_csharp'
               ? 'Verifying C# & AAA compliance…'
+              : tc.function.name === 'install_unity_bridge'
+              ? 'Installing Unity 6 Bridge + MCP…'
+              : tc.function.name === 'unity_mcp_call'
+              ? `Unity MCP: ${String(parsedArgs.method || 'probe')}…`
               : tc.function.name === 'search_codebase'
               ? `Searching codebase for "${String(parsedArgs.query || '')}"…`
               : tc.function.name === 'read_file'
               ? `Reading ${String(parsedArgs.path || '').split('/').pop() || 'file'}…`
               : `Running ${tc.function.name}…`
 
-          onEvent?.({
-            runId,
-            type: 'status',
-            statusText: preliminaryLabel
-          })
+          onEvent?.({ runId, type: 'status', statusText: preliminaryLabel })
 
           emitStepAdd({
             id: stepId,
@@ -789,7 +952,13 @@ export async function runAgentChat(
             status: 'running'
           })
 
-          const toolRes = executeToolCall(tc.function.name, parsedArgs, targetRoot, writtenFiles)
+          const toolRes = await executeToolCall(
+            tc.function.name,
+            parsedArgs,
+            targetRoot,
+            writtenFiles,
+            creds.unityMcpUrl || 'http://127.0.0.1:8080'
+          )
 
           emitStepUpdate({
             id: stepId,
@@ -797,6 +966,8 @@ export async function runAgentChat(
             toolName: tc.function.name,
             label: toolRes.label,
             detail: toolRes.detail,
+            argsSummary: toolRes.argsSummary,
+            outputPreview: toolRes.outputPreview,
             status: toolRes.error ? 'error' : 'done',
             file: toolRes.file
           })
@@ -807,12 +978,10 @@ export async function runAgentChat(
             content: toolRes.output
           })
         }
-
-        // Continue loop so the agent can think again, write next batch, or verify!
         continue
       }
 
-      // Case B: Fallback for models that emit ```file:Path``` blocks instead of native tool calls
+      // Case B: Fallback ```file:Path``` blocks
       const fileBlockRegex = /```file:([^\r\n]+)\r?\n([\s\S]*?)```/g
       let fbMatch: RegExpExecArray | null
       let wroteViaFallback = 0
@@ -828,6 +997,7 @@ export async function runAgentChat(
             kind: 'tool',
             toolName: 'write_file',
             label: `Wrote ${res.relativePath.split('/').pop() || res.relativePath}`,
+            argsSummary: `write_file("${res.relativePath}")`,
             status: 'done',
             file: res
           })
@@ -836,31 +1006,51 @@ export async function runAgentChat(
 
       if (wroteViaFallback > 0) {
         codebaseRAG.indexDirectory(targetRoot, true)
-        const verifyStepId = `verify-${turn}-${Date.now()}`
         const check = runCSharpVerification(targetRoot)
         emitStepAdd({
-          id: verifyStepId,
+          id: `verify-${turn}-${Date.now()}`,
           kind: 'tool',
           toolName: 'verify_csharp',
           label: check.ok
             ? `Verified ${check.checkedFiles} scripts (0 errors)`
             : `Found ${check.issues.length} issue(s)`,
           detail: check.ok ? 'Roslyn / AAA clean' : check.issues[0],
+          argsSummary: 'verify_csharp(all)',
+          outputPreview: check.ok ? check.summary : `${check.summary}\n${check.issues.join('\n')}`,
           status: check.ok ? 'done' : 'error'
         })
       }
 
-      finalText = stripFileCodeDumps(clean)
+      const stripped = stripFileCodeDumps(clean)
+
+      // Hermes turn_empty_response.py + turn_truncation.py recovery ladder:
+      // If the model spent its turn thinking/truncating with NO visible text and NO tool calls,
+      // nudge it to immediately execute its next tool call or emit a real answer (up to 2 nudges)!
+      if (!stripped && emptyRecoveryCount < 2) {
+        emptyRecoveryCount++
+        loopMessages.push({
+          role: 'user',
+          content:
+            finishReason === 'length'
+              ? 'Your previous turn hit the output token limit during reasoning before emitting a tool call or response. Keep reasoning brief and immediately call write_file / install_unity_bridge / unity_mcp_call (and create a playable preview.html), or output your concise final summary now.'
+              : 'You finished reasoning without calling a tool or producing a visible response. Execute the required write_file tool calls now (including a playable 3D preview.html if Unity Editor is offline) and then summarize what you built.'
+        })
+        continue
+      }
+
+      finalText = stripped
       if (!finalText && writtenFiles.length > 0) {
-        finalText = `Created and verified ${writtenFiles.length} files (${writtenFiles
+        finalText = `Built and verified ${writtenFiles.length} files (${writtenFiles
           .map((w) => `\`${w.relativePath.split('/').pop()}\``)
-          .join(', ')}). Click any file link to inspect it in the right sidebar.`
+          .join(', ')}). Click any file link to inspect it.`
       }
       break
     }
 
     return {
-      content: finalText || 'Done.',
+      content:
+        finalText ||
+        'The model exhausted its reasoning budget before writing output. Try lowering Reasoning Effort to Medium or switching models.',
       reasoning: allThoughts.length > 0 ? allThoughts.join('\n\n---\n\n') : undefined,
       durationSec: elapsedSec(),
       providerUsed: providerLabel,
@@ -868,6 +1058,7 @@ export async function runAgentChat(
       projectPath: targetRoot,
       writtenFiles,
       steps,
+      usage: totalUsage,
       liveCall: true
     }
   } catch (err) {
@@ -879,6 +1070,7 @@ export async function runAgentChat(
       projectPath: targetRoot,
       writtenFiles,
       steps,
+      usage: totalUsage,
       liveCall: false,
       error: (err as Error).message
     }

@@ -25,6 +25,12 @@ import { THEMES_CATALOG } from '../data/explore'
 import { MODELS } from '../data/models'
 import { AAA_ENGINEERING_RULES, AAA_CAPTAIN_SYSTEM_PROMPT } from '../data/aaaAgentSystem'
 import { signOutUser } from '../lib/firebase'
+import {
+  checkBackendHealth,
+  getBackendUrl,
+  saveCloudCredentials,
+  setBackendUrl
+} from '../lib/backendClient'
 import type { FrictioneerCredentialsDTO } from '../../../preload/index.d'
 
 interface NavItem {
@@ -117,7 +123,10 @@ export const SettingsView: React.FC = () => {
     blenderBridgeEnabled: false
   })
   const [credsPath, setCredsPath] = useState('')
-  const [savedNotice, setSavedNotice] = useState(false)
+  const [savedNotice, setSavedNotice] = useState<string | null>(null)
+  const [backendUrlInput, setBackendUrlInput] = useState(() => getBackendUrl())
+  const [vaultStatus, setVaultStatus] = useState<string | null>(null)
+  const [checkingVault, setCheckingVault] = useState(false)
   const [probing, setProbing] = useState(false)
   const [probeMsg, setProbeMsg] = useState<string | null>(null)
   const [bridgeMsg, setBridgeMsg] = useState<string | null>(null)
@@ -144,13 +153,47 @@ export const SettingsView: React.FC = () => {
   }, [setDefaultProjectsRoot])
 
   const handleSaveCreds = async () => {
+    setBackendUrl(backendUrlInput)
     const updated = await window.Frictioneer?.creds.save(creds)
     if (updated) {
       setDefaultProjectsRoot(updated.defaultProjectsRoot)
       setBlenderBridgeEnabled(updated.blenderBridgeEnabled)
     }
-    setSavedNotice(true)
-    setTimeout(() => setSavedNotice(false), 2200)
+
+    let notice = 'Saved to disk'
+    if (backendUrlInput.trim()) {
+      const cloudRes = await saveCloudCredentials({
+        tinkerApiKey: creds.tinkerApiKey,
+        tinkerBaseUrl: creds.tinkerBaseUrl,
+        openRouterApiKey: creds.openRouterApiKey,
+        tripoApiKey: creds.tripoApiKey,
+        meshyApiKey: creds.meshyApiKey,
+        defaultProjectsRoot: creds.defaultProjectsRoot
+      })
+      notice = cloudRes.synced
+        ? 'Saved locally & synced to encrypted cloud vault'
+        : `Saved locally (cloud vault: ${cloudRes.error || 'offline'})`
+    }
+
+    setSavedNotice(notice)
+    setTimeout(() => setSavedNotice(null), 3200)
+  }
+
+  const handleCheckVault = async () => {
+    setCheckingVault(true)
+    setVaultStatus(null)
+    setBackendUrl(backendUrlInput)
+    const health = await checkBackendHealth(backendUrlInput)
+    if (health.ok) {
+      setVaultStatus(
+        health.vaultReady && health.firebaseAdminReady
+          ? 'Connected — AES-256 cloud vault ready'
+          : 'Backend online — set CREDENTIAL_MASTER_KEY & FIREBASE_SERVICE_ACCOUNT_JSON on Render'
+      )
+    } else {
+      setVaultStatus('Could not reach backend URL')
+    }
+    setCheckingVault(false)
   }
 
   const handlePickRoot = async () => {
@@ -484,11 +527,42 @@ export const SettingsView: React.FC = () => {
                     />
                   </div>
                 </div>
+                <div className="p-4 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <div>
+                      <div className="text-[13px] font-medium text-[#EFEFF4]">
+                        Render Cloud Credential Vault (Optional)
+                      </div>
+                      <div className="text-[11.5px] text-[#7A7A88]">
+                        Encrypts your API keys with AES-256-GCM on your Render backend so they never get lost across installs.
+                      </div>
+                    </div>
+                  </div>
+                  <div className="flex gap-2">
+                    <input
+                      value={backendUrlInput}
+                      onChange={(e) => setBackendUrlInput(e.target.value)}
+                      placeholder="https://frictioneer-backend.onrender.com"
+                      className="flex-1 h-[34px] px-3 rounded-[8px] bg-[#101013] border border-white/[0.08] font-mono text-[12px] text-[#EDEDEF] placeholder:text-[#555562] outline-none"
+                    />
+                    <button
+                      onClick={handleCheckVault}
+                      disabled={checkingVault || !backendUrlInput.trim()}
+                      className="h-[34px] px-3 rounded-[8px] bg-[#202127] hover:bg-[#2A2B33] disabled:opacity-45 text-[12px] text-white border border-white/[0.08] flex items-center gap-1.5"
+                    >
+                      <RefreshCw className={`w-3.5 h-3.5 ${checkingVault ? 'animate-spin' : ''}`} />
+                      <span>Test Vault</span>
+                    </button>
+                  </div>
+                  {vaultStatus && (
+                    <div className="text-[11.5px] font-mono text-[#9A9AA8]">{vaultStatus}</div>
+                  )}
+                </div>
               </div>
 
               <div className="flex items-center justify-between">
                 <span className="text-[11px] font-mono text-[#686876] truncate max-w-[440px]">
-                  {savedNotice ? 'Saved to disk' : credsPath}
+                  {savedNotice ?? credsPath}
                 </span>
                 <button
                   onClick={handleSaveCreds}

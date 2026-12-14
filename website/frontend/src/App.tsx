@@ -21,7 +21,12 @@ import {
   Gauge,
   Zap
 } from 'lucide-react'
+import { useFormspark } from '@formspark/use-formspark'
 import HalftoneWordmarkFooter from './components/ui/halftone-wordmark-footer'
+import { claimSequentialWaitlistNumber } from './lib/waitlistCounter'
+
+// Form ID comes from the environment (Vercel: VITE_FORMSPARK_FORM_ID). Never hardcoded.
+const FORMSPARK_FORM_ID = import.meta.env.VITE_FORMSPARK_FORM_ID || ''
 import {
   WaitlistModal,
   type WaitlistEntry,
@@ -243,6 +248,7 @@ export const App: React.FC = () => {
   const [heroRightTab, setHeroRightTab] = useState<'terminal' | 'files' | 'viewport'>('terminal')
 
   const [waitlistOpen, setWaitlistOpen] = useState(false)
+  const [waitlistSuccessOpen, setWaitlistSuccessOpen] = useState(false)
   const [waitlistEmail, setWaitlistEmail] = useState('')
   const [waitlistRole, setWaitlistRole] = useState<WaitlistRole>('Solo Dev')
   const [waitlistTrack, setWaitlistTrack] = useState<PhysicsTrack>('Destruction')
@@ -349,22 +355,46 @@ export const App: React.FC = () => {
     }
   }
 
-  const handleWaitlistSubmit = (e: React.FormEvent) => {
+  const [submitToFormspark, submittingWaitlist] = useFormspark({ formId: FORMSPARK_FORM_ID })
+
+  const handleWaitlistSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
+    if (submittingWaitlist) return
     const trimmed = waitlistEmail.trim()
     if (!trimmed || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmed)) {
       setWaitlistError('Please enter a valid email address.')
       return
     }
     setWaitlistError(null)
-    const hash = trimmed.split('').reduce((acc, ch) => acc + ch.charCodeAt(0), 400)
+
+    const ticket = await claimSequentialWaitlistNumber(trimmed, waitlistRole, waitlistTrack)
+
+    if (FORMSPARK_FORM_ID) {
+      try {
+        await submitToFormspark({
+          email: trimmed,
+          role: waitlistRole,
+          track: waitlistTrack,
+          passNumber: ticket,
+          source: 'frictioneer-landing'
+        })
+      } catch {
+        setWaitlistError('Could not reach the waitlist right now. Please try again in a moment.')
+        return
+      }
+    } else {
+      console.warn('VITE_FORMSPARK_FORM_ID is not set; waitlist signup was only saved locally.')
+    }
+
     const entry: WaitlistEntry = {
       email: trimmed,
       role: waitlistRole,
       track: waitlistTrack,
-      ticket: `#${String((hash % 900) + 100).padStart(4, '0')}`
+      ticket
     }
     setWaitlistEntry(entry)
+    setWaitlistOpen(false)
+    setWaitlistSuccessOpen(true)
     try {
       localStorage.setItem('frictioneer_waitlist_v2', JSON.stringify(entry))
     } catch {
@@ -477,18 +507,36 @@ export const App: React.FC = () => {
                 </span>
               </button>
 
-              <div className="flex items-center gap-2 sm:gap-3">
-                <button
-                  onClick={() => setWaitlistOpen(true)}
-                  className="h-[30px] sm:h-[34px] px-3.5 sm:px-5 rounded-full border-2 border-white font-cond font-extrabold text-[13px] sm:text-[15px] tracking-[0.05em] inline-flex items-center hover:bg-white hover:text-[#111] transition-colors whitespace-nowrap"
-                >
-                  {waitlistEntry ? `PASS ${waitlistEntry.ticket}` : 'JOIN WAITLIST'}
-                </button>
-              </div>
+              <button
+                onClick={() => setWaitlistOpen(true)}
+                className="group inline-flex items-center gap-2 sm:gap-2.5 text-white"
+              >
+                <span className="font-cond font-black italic text-[17px] sm:text-[28px] leading-none whitespace-nowrap">
+                  {waitlistEntry ? 'ON WAITLIST' : 'JOIN WAITLIST'}
+                </span>
+                <span className="w-[32px] h-[32px] sm:w-[44px] sm:h-[44px] rounded-full bg-[#111] text-white flex items-center justify-center group-hover:rotate-90 group-hover:scale-105 transition-transform duration-300 shadow-xl">
+                  {waitlistEntry ? (
+                    <Check className="w-4 h-4 sm:w-5 sm:h-5 stroke-[2.5] text-[#5EEAD4]" />
+                  ) : (
+                    <Plus className="w-4 h-4 sm:w-5 sm:h-5 stroke-[2.5]" />
+                  )}
+                </span>
+              </button>
             </header>
 
+            {/* Product description directly under the giant word */}
+            <div
+              className="relative z-20 max-w-[660px] w-full mx-auto px-5 sm:px-8 text-center"
+              style={{ paddingTop: 'calc(clamp(56px, 16.5vw, 240px) * 0.92 + 8px)' }}
+            >
+              <p className="font-medium text-[14.5px] sm:text-[18px] leading-[1.45] text-white/90 drop-shadow-[0_1px_8px_rgba(0,0,0,0.25)]">
+                Frictioneer is a desktop IDE where an AI agent builds your 3D game in Unity 6. It writes
+                the code, sets up real physics, and shows you the result live.
+              </p>
+            </div>
+
             {/* Compact Mode Switcher Strip */}
-            <div className="relative z-20 max-w-[1260px] w-full mx-auto px-4 sm:px-8 pt-[86px] sm:pt-[206px] pb-4 sm:pb-5 flex flex-col lg:flex-row items-center lg:items-end justify-between gap-3.5 sm:gap-4">
+            <div className="relative z-20 max-w-[1260px] w-full mx-auto px-4 sm:px-8 pt-5 sm:pt-7 pb-4 sm:pb-5 flex flex-col lg:flex-row items-center lg:items-end justify-between gap-3.5 sm:gap-4">
               <div className="flex items-center justify-center flex-wrap gap-2 sm:gap-3 text-white font-cond font-bold text-[14px] sm:text-[15px]">
                 <span className="hidden sm:inline">{mode.idx} / 04</span>
                 <div className="flex items-center flex-wrap justify-center gap-1.5">
@@ -524,21 +572,45 @@ export const App: React.FC = () => {
                 ))}
               </div>
 
-              <button
-                onClick={() => setWaitlistOpen(true)}
-                className="group inline-flex items-center gap-2 sm:gap-2.5 text-white"
-              >
-                <span className="font-cond font-black italic text-[22px] sm:text-[28px] leading-none">
-                  {waitlistEntry ? 'ON WAITLIST' : 'JOIN WAITLIST'}
-                </span>
-                <span className="w-[38px] h-[38px] sm:w-[44px] sm:h-[44px] rounded-full bg-[#111] text-white flex items-center justify-center group-hover:rotate-90 group-hover:scale-105 transition-transform duration-300 shadow-xl">
-                  {waitlistEntry ? (
-                    <Check className="w-4 h-4 sm:w-5 sm:h-5 stroke-[2.5] text-[#5EEAD4]" />
-                  ) : (
-                    <Plus className="w-4 h-4 sm:w-5 sm:h-5 stroke-[2.5]" />
+            </div>
+
+            {/* Inline Email Waitlist Field (Formspark + Real Sequential Pass ID) */}
+            <div className="relative z-20 max-w-[580px] w-full mx-auto px-4 sm:px-8 pt-6 sm:pt-8 pb-10 sm:pb-12">
+              {waitlistEntry ? (
+                <div className="h-[52px] sm:h-[58px] rounded-full bg-white text-[#111] shadow-[0_10px_34px_rgba(0,0,0,0.28)] flex items-center justify-center gap-2.5 px-6 font-cond font-extrabold text-[15px] sm:text-[18px] tracking-[0.04em]">
+                  <Check className="w-5 h-5 stroke-[3] text-[#2B948B]" />
+                  <span>YOU&apos;RE ON THE LIST · PASS {waitlistEntry.ticket}</span>
+                </div>
+              ) : (
+                <form onSubmit={handleWaitlistSubmit} noValidate>
+                  <div className="flex items-center h-[52px] sm:h-[58px] rounded-full bg-white shadow-[0_10px_34px_rgba(0,0,0,0.28)] p-1.5 pl-6 sm:pl-7">
+                    <input
+                      type="email"
+                      autoComplete="email"
+                      value={waitlistEmail}
+                      onChange={(e) => {
+                        setWaitlistEmail(e.target.value)
+                        if (waitlistError) setWaitlistError(null)
+                      }}
+                      placeholder="Enter your email"
+                      aria-label="Email address"
+                      className="waitlist-pill-input flex-1 min-w-0 h-full bg-white rounded-l-full pr-3 text-[#111] placeholder:text-[#8A8A8A] font-cond font-bold text-[16px] sm:text-[18px] tracking-[0.02em] outline-none"
+                    />
+                    <button
+                      type="submit"
+                      disabled={submittingWaitlist}
+                      className="h-full px-5 sm:px-6 rounded-full bg-[#111] hover:bg-[#2B948B] disabled:opacity-60 text-white font-cond font-extrabold text-[13px] sm:text-[15px] tracking-[0.07em] whitespace-nowrap transition-colors shrink-0"
+                    >
+                      {submittingWaitlist ? 'JOINING…' : 'JOIN WAITLIST'}
+                    </button>
+                  </div>
+                  {waitlistError && (
+                    <p className="mt-2.5 text-center font-cond font-bold text-[14px] text-white/95 drop-shadow">
+                      {waitlistError}
+                    </p>
                   )}
-                </span>
-              </button>
+                </form>
+              )}
             </div>
 
             {/* MASSIVE FRICTIONEER IDE DASHBOARD — BRIDGES FROM HERO INTO SECTION 2 */}
@@ -1234,6 +1306,53 @@ export const App: React.FC = () => {
         onSubmit={handleWaitlistSubmit}
         onReset={resetWaitlist}
       />
+
+      {/* Full-Screen Pitch-Black Post-Waitlist Meme Takeover */}
+      <AnimatePresence>
+        {waitlistSuccessOpen && waitlistEntry && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.22 }}
+            className="fixed inset-0 z-[120] bg-black flex flex-col items-center justify-center px-6 text-center select-none"
+          >
+            <motion.div
+              initial={{ opacity: 0, scale: 0.92, y: 14 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.94, y: 10 }}
+              transition={{ type: 'spring', stiffness: 320, damping: 26 }}
+              className="max-w-[460px] w-full flex flex-col items-center"
+            >
+              <img
+                src="/meme.jpg"
+                alt="Waitlist confirmed"
+                className="w-[230px] sm:w-[270px] max-h-[260px] object-contain rounded-[14px] mb-7 shadow-[0_24px_70px_rgba(0,0,0,0.85)]"
+              />
+
+              <h2 className="font-poster not-italic text-[40px] sm:text-[54px] font-black leading-[0.98] tracking-[-0.03em] text-white">
+                You&apos;re In.
+                <br />
+                Pass {waitlistEntry.ticket}!
+              </h2>
+
+              <p className="mt-4 text-[13.5px] sm:text-[15px] font-medium text-white/85 leading-relaxed max-w-[360px]">
+                No more spawning default cubes and calling it a prototype.
+                <br />
+                Your Wave 01 invite is officially cooking.
+              </p>
+
+              <button
+                type="button"
+                onClick={() => setWaitlistSuccessOpen(false)}
+                className="mt-7 h-[42px] px-8 rounded-full bg-white hover:bg-white/90 text-[#0A0A0B] text-[13.5px] font-semibold tracking-[-0.01em] transition-transform active:scale-95"
+              >
+                Back to Dashboard
+              </button>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </>
   )
 }

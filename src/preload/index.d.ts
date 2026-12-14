@@ -76,6 +76,8 @@ export interface FrictioneerAPI {
         toolName?: string
         label?: string
         detail?: string
+        argsSummary?: string
+        outputPreview?: string
         status?: 'running' | 'done' | 'error'
         file?: {
           relativePath: string
@@ -85,13 +87,18 @@ export interface FrictioneerAPI {
           removedLines?: number
         }
       }>
+      usage?: {
+        promptTokens: number
+        completionTokens: number
+        totalTokens: number
+      }
       liveCall: boolean
       error?: string
     }>
     onEvent: (
       cb: (event: {
         runId: string
-        type: 'step-add' | 'step-update' | 'status'
+        type: 'step-add' | 'step-update' | 'status' | 'usage'
         step?: {
           id: string
           kind: 'thought' | 'tool'
@@ -100,6 +107,8 @@ export interface FrictioneerAPI {
           toolName?: string
           label?: string
           detail?: string
+          argsSummary?: string
+          outputPreview?: string
           status?: 'running' | 'done' | 'error'
           file?: {
             relativePath: string
@@ -110,6 +119,11 @@ export interface FrictioneerAPI {
           }
         }
         statusText?: string
+        usage?: {
+          promptTokens: number
+          completionTokens: number
+          totalTokens: number
+        }
       }) => void
     ) => () => void
   }

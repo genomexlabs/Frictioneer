@@ -42,7 +42,9 @@ export const Composer: React.FC<ComposerProps> = ({
     reasoningLevel,
     heavyPhysicsMode,
     sendMessage,
-    setSettingsOpen
+    setSettingsOpen,
+    threads,
+    activeThreadId
   } = useStudioStore()
 
   const [text, setText] = useState('')
@@ -91,9 +93,14 @@ export const Composer: React.FC<ComposerProps> = ({
   // COMPACT CONVERSATION COMPOSER (Exact match to active thread screenshots: 1-row slim bar -> expands to 11 lines, metadata footer underneath)
   if (compact) {
     const hasContent = Boolean(text.trim() || attachedImage)
-    const tokenEstimate = Math.max(1, Math.round((text.length + 1400) / 4))
+    const activeThreadObj = threads.find((t) => t.id === activeThreadId)
+    const realTokens = activeThreadObj?.tokensUsed ?? 0
     const tokenLabel =
-      tokenEstimate >= 1000 ? `${(tokenEstimate / 1000).toFixed(1)}K` : `${tokenEstimate}`
+      realTokens >= 1000000
+        ? `${(realTokens / 1000000).toFixed(2)}M`
+        : realTokens >= 1000
+        ? `${(realTokens / 1000).toFixed(1)}K`
+        : `${realTokens}`
 
     return (
       <div className="w-full max-w-[840px] mx-auto relative">

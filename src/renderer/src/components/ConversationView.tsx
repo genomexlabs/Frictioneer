@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react'
+import React, { useEffect, useRef, useState } from 'react'
 import { motion } from 'framer-motion'
 import {
   Monitor,
@@ -41,11 +41,14 @@ const AgentStepRow: React.FC<{
   step: AgentTimelineStep
   onOpenFile: (f: WrittenFileRecord) => void
 }> = ({ step, onOpenFile }) => {
+  const [expanded, setExpanded] = useState(false)
+
   if (step.kind === 'thought' && step.text) {
     return <ThoughtAccordion reasoning={step.text} durationSec={step.durationSec} />
   }
 
-  if (step.file) {
+  // Write / Edit file row — clicking opens the file in right-sidebar FileViewerPane
+  if (step.file && (step.toolName === 'write_file' || step.toolName === 'edit_file')) {
     const fileName = step.file.relativePath.split('/').pop() || step.file.relativePath
     return (
       <button
@@ -63,27 +66,69 @@ const AgentStepRow: React.FC<{
     )
   }
 
+  // Read file row — clicking opens the read file right in FileViewerPane!
+  if (step.file && step.toolName === 'read_file') {
+    const fileName = step.file.relativePath.split('/').pop() || step.file.relativePath
+    return (
+      <button
+        onClick={() => onOpenFile(step.file!)}
+        className="flex items-center gap-2 text-[12px] text-[#84848C] hover:text-white group transition-colors"
+      >
+        <Code2 className="w-3.5 h-3.5 text-[#787880] shrink-0" />
+        <span>Read</span>
+        <span className="font-mono text-[#5EEAD4] group-hover:underline">{fileName}</span>
+        {step.detail && <span className="font-mono text-[11px] text-[#64646C]">· {step.detail}</span>}
+      </button>
+    )
+  }
+
   const isRunning = step.status === 'running'
   const isError = step.status === 'error'
+  const hasInspector = Boolean(step.argsSummary || step.outputPreview)
 
   return (
-    <div className="flex items-center gap-2 text-[12px] text-[#84848C]">
-      {isRunning ? (
-        <Loader2 className="w-3.5 h-3.5 animate-spin text-[#5EEAD4] shrink-0" />
-      ) : isError ? (
-        <AlertCircle className="w-3.5 h-3.5 text-[#F87171] shrink-0" />
-      ) : step.toolName === 'search_codebase' ? (
-        <Search className="w-3.5 h-3.5 text-[#787880] shrink-0" />
-      ) : step.toolName === 'verify_csharp' ? (
-        <ShieldCheck className="w-3.5 h-3.5 text-[#4ADE80] shrink-0" />
-      ) : (
-        <TerminalIcon className="w-3.5 h-3.5 text-[#787880] shrink-0" />
-      )}
-      <span className={isError ? 'text-[#F87171]' : 'text-[#A4A4AE]'}>{step.label}</span>
-      {step.detail && (
-        <span className="font-mono text-[11px] text-[#64646C] truncate max-w-[260px]">
-          · {step.detail}
-        </span>
+    <div className="space-y-1.5">
+      <button
+        type="button"
+        onClick={() => hasInspector && setExpanded((v) => !v)}
+        className={`flex items-center gap-2 text-[12px] text-left transition-colors ${
+          hasInspector ? 'hover:text-white cursor-pointer' : 'cursor-default'
+        } text-[#84848C]`}
+      >
+        {isRunning ? (
+          <Loader2 className="w-3.5 h-3.5 animate-spin text-[#5EEAD4] shrink-0" />
+        ) : isError ? (
+          <AlertCircle className="w-3.5 h-3.5 text-[#F87171] shrink-0" />
+        ) : step.toolName === 'search_codebase' ? (
+          <Search className="w-3.5 h-3.5 text-[#787880] shrink-0" />
+        ) : step.toolName === 'verify_csharp' ? (
+          <ShieldCheck className="w-3.5 h-3.5 text-[#4ADE80] shrink-0" />
+        ) : (
+          <TerminalIcon className="w-3.5 h-3.5 text-[#787880] shrink-0" />
+        )}
+        <span className={isError ? 'text-[#F87171]' : 'text-[#A4A4AE]'}>{step.label}</span>
+        {step.detail && (
+          <span className="font-mono text-[11px] text-[#64646C] truncate max-w-[260px]">
+            · {step.detail}
+          </span>
+        )}
+        {hasInspector &&
+          (expanded ? (
+            <ChevronDown className="w-3 h-3 opacity-65 shrink-0" />
+          ) : (
+            <ChevronRight className="w-3 h-3 opacity-65 shrink-0" />
+          ))}
+      </button>
+
+      {expanded && hasInspector && (
+        <div className="ml-5 rounded-[8px] border border-white/[0.07] bg-[#0D0D0E] p-2.5 font-mono text-[11px] space-y-1.5 max-w-[680px]">
+          {step.argsSummary && <div className="text-[#5EEAD4]">{step.argsSummary}</div>}
+          {step.outputPreview && (
+            <pre className="text-[#A4A4AE] whitespace-pre-wrap break-words max-h-[180px] overflow-y-auto leading-relaxed">
+              {step.outputPreview}
+            </pre>
+          )}
+        </div>
       )}
     </div>
   )
@@ -185,6 +230,12 @@ export const ConversationView: React.FC = () => {
   } = useStudioStore()
 
   const [tasksPopoverOpen, setTasksPopoverOpen] = useState(false)
+  const [hoveredTurnId, setHoveredTurnId] = useState<string | null>(null)
+  const [activeTurnId, setActiveTurnId] = useState<string | null>(null)
+  const [scrollTurnIdx, setScrollTurnIdx] = useState<number>(-1)
+  const chatScrollRef = useRef<HTMLDivElement | null>(null)
+  const msgRefs = useRef<Record<string, HTMLDivElement | null>>({})
+
   const runningCount = activeTasks.filter((t) => t.status === 'running').length
   const waitingCount = activeTasks.filter((t) => t.status === 'waiting').length
   const taskPillLabel = [
@@ -208,6 +259,68 @@ export const ConversationView: React.FC = () => {
   const isChatTab = activeSubTab === 'main' || activeSubTab === 'side'
   const messages = activeSubTab === 'side' ? thread.sideMessages : thread.messages
   const hasRightTools = viewportSplitOpen || terminalOpen || Boolean(inspectedFile)
+
+  const turns: Array<{ id: string; prompt: string; reply: string }> = []
+  for (let i = 0; i < messages.length; i++) {
+    const m = messages[i]
+    if (m.role === 'user') {
+      const next = messages[i + 1]
+      const replyText =
+        next && next.role === 'assistant'
+          ? next.isPending
+            ? 'Working…'
+            : next.content.replace(/[`*_#]/g, '').trim()
+          : ''
+      turns.push({
+        id: m.id,
+        prompt: m.content.trim(),
+        reply: replyText || 'Waiting for response…'
+      })
+    }
+  }
+
+  const jumpToTurn = (id: string, index: number) => {
+    setActiveTurnId(id)
+    setScrollTurnIdx(index)
+    const el = msgRefs.current[id]
+    if (el) {
+      el.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    }
+  }
+
+  const handleChatScroll = () => {
+    const container = chatScrollRef.current
+    if (!container || turns.length === 0) return
+    const containerTop = container.getBoundingClientRect().top
+    let bestIdx = 0
+    let bestDist = Infinity
+    for (let i = 0; i < turns.length; i++) {
+      const el = msgRefs.current[turns[i].id]
+      if (!el) continue
+      const dist = Math.abs(el.getBoundingClientRect().top - containerTop - 60)
+      if (dist < bestDist) {
+        bestDist = dist
+        bestIdx = i
+      }
+    }
+    setScrollTurnIdx(bestIdx)
+    setActiveTurnId(turns[bestIdx]?.id ?? null)
+  }
+
+  // Sliding window of max 10 prompt ticks following the user's scroll position
+  const MAX_VISIBLE_TICKS = 10
+  const effectiveIdx =
+    scrollTurnIdx >= 0 && scrollTurnIdx < turns.length ? scrollTurnIdx : Math.max(0, turns.length - 1)
+  let windowStart = 0
+  if (turns.length > MAX_VISIBLE_TICKS) {
+    windowStart = Math.max(
+      0,
+      Math.min(turns.length - MAX_VISIBLE_TICKS, effectiveIdx - Math.floor(MAX_VISIBLE_TICKS / 2))
+    )
+  }
+  const visibleTurns = turns
+    .slice(windowStart, windowStart + MAX_VISIBLE_TICKS)
+    .map((turn, offset) => ({ turn, realIdx: windowStart + offset }))
   const showRightDock = isChatTab && (hasRightTools || rightPaneOpen)
 
   return (
@@ -318,7 +431,60 @@ export const ConversationView: React.FC = () => {
         ) : (
           <>
             {/* Left Chat / Side Thread Pane */}
-            <div className="flex-1 flex flex-col min-w-0 h-full">
+            <div className="relative flex-1 flex flex-col min-w-0 h-full">
+              {/* Left-Edge Floating Chat Turn Minimap (1 bar per prompt, max 10 sliding with scroll) */}
+              {visibleTurns.length > 0 && (
+                <div
+                  className="hidden md:flex flex-col gap-0 absolute left-3 top-1/2 -translate-y-1/2 z-20 select-none"
+                  onMouseLeave={() => setHoveredTurnId(null)}
+                >
+                  {visibleTurns.map(({ turn, realIdx }) => {
+                    const isHovered = hoveredTurnId === turn.id
+                    const isActive =
+                      activeTurnId === turn.id || (!activeTurnId && realIdx === turns.length - 1)
+                    return (
+                      <div
+                        key={turn.id}
+                        className="relative flex items-center"
+                        onMouseEnter={() => setHoveredTurnId(turn.id)}
+                      >
+                        <button
+                          type="button"
+                          onClick={() => jumpToTurn(turn.id, realIdx)}
+                          aria-label={`Jump to prompt ${realIdx + 1}: ${turn.prompt.slice(0, 40)}`}
+                          className="py-[3px] pr-3 flex items-center cursor-pointer"
+                        >
+                          <span
+                            className={`block h-[2px] rounded-full transition-all duration-150 ${
+                              isHovered
+                                ? 'w-[22px] bg-white'
+                                : isActive
+                                ? 'w-[12px] bg-white/75'
+                                : 'w-[12px] bg-white/25'
+                            }`}
+                          />
+                        </button>
+
+                        {isHovered && (
+                          <button
+                            type="button"
+                            onClick={() => jumpToTurn(turn.id, realIdx)}
+                            className="absolute left-8 top-1/2 -translate-y-1/2 w-[270px] rounded-[10px] bg-[#1C1C1E] border border-white/[0.11] px-3.5 py-2.5 text-left shadow-[0_14px_38px_rgba(0,0,0,0.68)] hover:border-white/[0.2] transition-colors z-30"
+                          >
+                            <div className="text-[12.5px] font-semibold text-[#F4F4F6] truncate">
+                              {turn.prompt}
+                            </div>
+                            <div className="text-[12px] text-[#8E8E96] truncate mt-0.5">
+                              {turn.reply}
+                            </div>
+                          </button>
+                        )}
+                      </div>
+                    )
+                  })}
+                </div>
+              )}
+
               {messages.length === 0 ? (
                 <div className="flex-1 flex flex-col items-center justify-center px-6 text-center select-none">
                   <div className="w-[54px] h-[54px] rounded-full bg-[#1C1C22] border border-white/[0.07] flex items-center justify-center mb-3.5 text-[#5E5E6B]">
@@ -333,10 +499,20 @@ export const ConversationView: React.FC = () => {
                   </p>
                 </div>
               ) : (
-                <div className="flex-1 overflow-y-auto px-6 py-5 space-y-5">
+                <div
+                  ref={chatScrollRef}
+                  onScroll={handleChatScroll}
+                  className="flex-1 overflow-y-auto px-6 py-5 space-y-5"
+                >
                   <div className="max-w-[840px] mx-auto space-y-5">
                     {messages.map((msg) => (
-                      <div key={msg.id} className="space-y-2">
+                      <div
+                        key={msg.id}
+                        ref={(el) => {
+                          if (msg.role === 'user') msgRefs.current[msg.id] = el
+                        }}
+                        className="space-y-2 scroll-mt-5"
+                      >
                         {msg.role === 'user' ? (
                           <div className="flex justify-end">
                             <div className="max-w-[80%] rounded-[10px] px-3.5 py-2 bg-[#1D1D23] border border-white/[0.07] text-[13.5px] text-[#F1F1F4] leading-relaxed">

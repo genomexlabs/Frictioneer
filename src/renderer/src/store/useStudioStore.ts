@@ -1,6 +1,11 @@
 import { create } from 'zustand'
 import { MODELS, ReasoningLevel } from '../data/models'
 import { PLUGINS_CATALOG, SKILLS_CATALOG, PluginItem, SkillItem, ThemeItem } from '../data/explore'
+import {
+  deleteThreadFromFirestore,
+  loadUserThreadsFromFirestore,
+  saveThreadToFirestore
+} from '../lib/firebase'
 
 export type TopTabKind = 'new-thread' | 'conversation' | 'explore' | 'settings'
 export type SubTabKind = 'main' | 'side' | 'viewport' | 'assets' | 'code'
@@ -59,6 +64,8 @@ export interface AgentTimelineStep {
   toolName?: string
   label?: string
   detail?: string
+  argsSummary?: string
+  outputPreview?: string
   status?: 'running' | 'done' | 'error'
   file?: WrittenFileRecord
 }
@@ -96,6 +103,7 @@ export interface ThreadItem {
   captainId?: string
   pinned?: boolean
   archived?: boolean
+  tokensUsed?: number
   messages: ChatMessage[]
   sideMessages: ChatMessage[]
 }
@@ -137,9 +145,11 @@ export interface AuthUserInfo {
 }
 
 interface StudioState {
-  // Auth
+  // Auth & Cloud Sync
   authUser: AuthUserInfo | null
   setAuthUser: (user: AuthUserInfo | null) => void
+  cloudSyncStatus: 'idle' | 'syncing' | 'synced' | 'error'
+  hydrateThreadsFromCloud: (uid: string) => Promise<void>
 
   // Navigation & Tabs
   sidebarOpen: boolean
@@ -266,6 +276,49 @@ interface StudioState {
 }
 
 const initialThreadId = 'thread-cyberpunk-bridge'
+
+const CASUAL_ONLY_RE = /^(hi|hey|hello|yo|sup|hola|gm|good morning|good evening|test|testing)[\s!?.]*$/i
+
+function generateSmartThreadTitle(prompt: string): string {
+  const clean = prompt
+    .replace(/\[Reference Image[^\]]*\]/gi, '')
+    .replace(/[?!.,;:()[\]{}"'`]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+
+  if (!clean || CASUAL_ONLY_RE.test(clean)) {
+    return 'New conversation'
+  }
+
+  const stopWords = new Set([
+    'can', 'could', 'would', 'will', 'you', 'u', 'please', 'pls', 'plz', 'i', 'me', 'my',
+    'we', 'us', 'our', 'want', 'need', 'to', 'a', 'an', 'the', 'build', 'make', 'create',
+    'write', 'generate', 'give', 'show', 'help', 'with', 'and', 'or', 'of', 'in', 'on',
+    'for', 'about', 'is', 'are', 'that', 'this', 'it', 'like', 'some', 'real', 'assets',
+    'everything', 'concept', 'hope', 'understand', 'undestnad', 'just', 'bro', 'bruh', 'ok',
+    'okay', 'now', 'into', 'from', 'using', 'all', 'also', 'moreover', 'very'
+  ])
+
+  const words = clean.split(' ')
+  const meaningful = words.filter((w) => {
+    const lw = w.toLowerCase()
+    if (lw === '3d' || lw === '2d' || lw === 'ai' || lw === 'ui' || lw === 'c#' || lw === 'vr') return true
+    if (lw.length <= 1) return false
+    return !stopWords.has(lw)
+  })
+
+  const picked = (meaningful.length >= 2 ? meaningful : words).slice(0, 5)
+  const formatted = picked
+    .map((w) => {
+      if (/^(3d|2d|ai|ui|vr|fps|rpg|gta|mcp|urp|pbr|cc0|xpbd|dots|rag|api)$/i.test(w)) {
+        return w.toUpperCase()
+      }
+      return w.charAt(0).toUpperCase() + w.slice(1)
+    })
+    .join(' ')
+
+  return formatted.length > 34 ? formatted.slice(0, 34).trimEnd() + '…' : formatted
+}
 
 export const useStudioStore = create<StudioState>((set, get) => ({
   authUser: null,
@@ -446,6 +499,29 @@ export const useStudioStore = create<StudioState>((set, get) => ({
   captainModalOpen: false,
   composerJustDropped: false,
   clearComposerDrop: () => set({ composerJustDropped: false }),
+  cloudSyncStatus: 'idle',
+
+  hydrateThreadsFromCloud: async (uid) => {
+    if (!uid) return
+    set({ cloudSyncStatus: 'syncing' })
+    try {
+      const cloudThreads = await loadUserThreadsFromFirestore(uid)
+      set((s) => {
+        if (cloudThreads.length === 0) {
+          return { cloudSyncStatus: 'synced' }
+        }
+        const cloudIds = new Set(cloudThreads.map((t) => t.id))
+        const localOnly = s.threads.filter((t) => !cloudIds.has(t.id))
+        return {
+          threads: [...cloudThreads, ...localOnly],
+          cloudSyncStatus: 'synced'
+        }
+      })
+    } catch (err) {
+      console.warn('[Firestore] Failed to load threads:', err)
+      set({ cloudSyncStatus: 'error' })
+    }
+  },
 
   toggleSidebar: () => set((s) => ({ sidebarOpen: !s.sidebarOpen })),
   setSidebarOpen: (open) => set({ sidebarOpen: open }),
@@ -576,10 +652,18 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     }
   },
 
-  pinThread: (threadId) =>
+  pinThread: (threadId) => {
     set((s) => ({
       threads: s.threads.map((t) => (t.id === threadId ? { ...t, pinned: !t.pinned } : t))
-    })),
+    }))
+    const uid = get().authUser?.uid
+    const updated = get().threads.find((t) => t.id === threadId)
+    if (uid && updated) {
+      saveThreadToFirestore(uid, updated).catch((err) =>
+        console.warn('[Firestore] pinThread sync failed:', err)
+      )
+    }
+  },
 
   renameThread: (threadId, title) => {
     const clean = title.trim()
@@ -590,6 +674,13 @@ export const useStudioStore = create<StudioState>((set, get) => ({
         tab.threadId === threadId ? { ...tab, title: clean } : tab
       )
     }))
+    const uid = get().authUser?.uid
+    const updated = get().threads.find((t) => t.id === threadId)
+    if (uid && updated) {
+      saveThreadToFirestore(uid, updated).catch((err) =>
+        console.warn('[Firestore] renameThread sync failed:', err)
+      )
+    }
   },
 
   forkThread: (threadId) => {
@@ -607,14 +698,28 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     }
     set((s) => ({ threads: [forked, ...s.threads] }))
     get().selectThread(newId)
+    const uid = get().authUser?.uid
+    if (uid) {
+      saveThreadToFirestore(uid, forked).catch((err) =>
+        console.warn('[Firestore] forkThread sync failed:', err)
+      )
+    }
   },
 
-  archiveThread: (threadId) =>
+  archiveThread: (threadId) => {
     set((s) => ({
       threads: s.threads.map((t) => (t.id === threadId ? { ...t, archived: true } : t))
-    })),
+    }))
+    const uid = get().authUser?.uid
+    const updated = get().threads.find((t) => t.id === threadId)
+    if (uid && updated) {
+      saveThreadToFirestore(uid, updated).catch((err) =>
+        console.warn('[Firestore] archiveThread sync failed:', err)
+      )
+    }
+  },
 
-  deleteThread: (threadId) =>
+  deleteThread: (threadId) => {
     set((s) => {
       const remaining = s.threads.filter((t) => t.id !== threadId)
       const remainingTabs = s.topTabs.filter((tab) => tab.threadId !== threadId)
@@ -629,7 +734,14 @@ export const useStudioStore = create<StudioState>((set, get) => ({
           ? s.activeTopTabId
           : safeTabs[0].id
       }
-    }),
+    })
+    const uid = get().authUser?.uid
+    if (uid) {
+      deleteThreadFromFirestore(uid, threadId).catch((err) =>
+        console.warn('[Firestore] deleteThread sync failed:', err)
+      )
+    }
+  },
 
   setActiveSubTab: (sub) => set({ activeSubTab: sub }),
   toggleRightPane: () =>
@@ -745,9 +857,10 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     let targetThreadId = activeTab?.threadId ?? state.activeThreadId
     let activeThreadTitle = state.threads.find((t) => t.id === targetThreadId)?.title || 'FrictioneerGame_01'
 
+    const shortTitle = generateSmartThreadTitle(trimmed)
+
     if (!activeTab || activeTab.kind === 'new-thread' || !targetThreadId) {
       const newId = `thread-${Date.now()}`
-      const shortTitle = trimmed.length > 32 ? trimmed.slice(0, 32) + '…' : trimmed
       activeThreadTitle = shortTitle
       const newThread: ThreadItem = {
         id: newId,
@@ -774,6 +887,24 @@ export const useStudioStore = create<StudioState>((set, get) => ({
         composerJustDropped: true
       }))
       targetThreadId = newId
+    } else if (shortTitle !== 'New conversation') {
+      const existing = state.threads.find((t) => t.id === targetThreadId)
+      if (
+        existing &&
+        (existing.title === 'New conversation' ||
+          existing.title === 'Start a conversation' ||
+          CASUAL_ONLY_RE.test(existing.title))
+      ) {
+        activeThreadTitle = shortTitle
+        set((s) => ({
+          threads: s.threads.map((t) =>
+            t.id === targetThreadId ? { ...t, title: shortTitle } : t
+          ),
+          topTabs: s.topTabs.map((tab) =>
+            tab.threadId === targetThreadId ? { ...tab, title: shortTitle } : tab
+          )
+        }))
+      }
     }
 
     const userMsg: ChatMessage = {
@@ -850,11 +981,18 @@ export const useStudioStore = create<StudioState>((set, get) => ({
                   steps: existingSteps.map((st) => (st.id === ev.step!.id ? ev.step! : st))
                 }
               }
+              if (ev.type === 'usage' && ev.usage) {
+                return m
+              }
               return m
             })
+          const nextTokens =
+            ev.type === 'usage' && ev.usage
+              ? Math.max(t.tokensUsed || 0, ev.usage.totalTokens)
+              : t.tokensUsed
           return isSideThread
-            ? { ...t, sideMessages: patchPending(t.sideMessages) }
-            : { ...t, messages: patchPending(t.messages) }
+            ? { ...t, tokensUsed: nextTokens, sideMessages: patchPending(t.sideMessages) }
+            : { ...t, tokensUsed: nextTokens, messages: patchPending(t.messages) }
         })
       }))
     })
@@ -942,6 +1080,13 @@ export const useStudioStore = create<StudioState>((set, get) => ({
           isError: !res.liveCall
         }
 
+        const turnTokens =
+          res.usage && res.usage.totalTokens > 0
+            ? res.usage.totalTokens
+            : res.liveCall
+            ? Math.max(1, Math.round((trimmed.length + res.content.length) / 4))
+            : 0
+
         set((s) => {
           const remainingTasks = s.activeTasks.filter((tk) => tk.id !== taskId)
           return {
@@ -957,12 +1102,26 @@ export const useStudioStore = create<StudioState>((set, get) => ({
               if (t.id !== targetThreadId) return t
               const replace = (arr: ChatMessage[]) =>
                 arr.map((m) => (m.id === pendingId ? finalMsg : m))
+              const updatedTokens = (t.tokensUsed || 0) + turnTokens
               return isSideThread
-                ? { ...t, sideMessages: replace(t.sideMessages) }
-                : { ...t, messages: replace(t.messages) }
+                ? { ...t, tokensUsed: updatedTokens, sideMessages: replace(t.sideMessages) }
+                : { ...t, tokensUsed: updatedTokens, messages: replace(t.messages) }
             })
           }
         })
+
+        // Persist updated thread to Cloud Firestore when signed in
+        const uid = get().authUser?.uid
+        const syncedThread = get().threads.find((t) => t.id === targetThreadId)
+        if (uid && syncedThread) {
+          set({ cloudSyncStatus: 'syncing' })
+          saveThreadToFirestore(uid, syncedThread)
+            .then(() => set({ cloudSyncStatus: 'synced' }))
+            .catch((err) => {
+              console.warn('[Firestore] sendMessage sync failed:', err)
+              set({ cloudSyncStatus: 'error' })
+            })
+        }
       })
       .catch((err) => {
         set((s) => {

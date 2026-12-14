@@ -127,3 +127,26 @@ a[href] {
   border-color: rgba(94, 234, 212, 0.32);
   transform: translateY(-2px);
 }
+
+/* Remove Chrome/Edge blue autofill highlight on waitlist email inputs */
+input.waitlist-pill-input:-webkit-autofill,
+input.waitlist-pill-input:-webkit-autofill:hover,
+input.waitlist-pill-input:-webkit-autofill:focus,
+input.waitlist-pill-input:-webkit-autofill:active {
+  -webkit-box-shadow: 0 0 0 1000px #ffffff inset !important;
+  box-shadow: 0 0 0 1000px #ffffff inset !important;
+  -webkit-text-fill-color: #111111 !important;
+  caret-color: #111111;
+  transition: background-color 999999s ease-in-out 0s;
+}
+
+input.waitlist-dark-input:-webkit-autofill,
+input.waitlist-dark-input:-webkit-autofill:hover,
+input.waitlist-dark-input:-webkit-autofill:focus,
+input.waitlist-dark-input:-webkit-autofill:active {
+  -webkit-box-shadow: 0 0 0 1000px #15161a inset !important;
+  box-shadow: 0 0 0 1000px #15161a inset !important;
+  -webkit-text-fill-color: #ffffff !important;
+  caret-color: #ffffff;
+  transition: background-color 999999s ease-in-out 0s;
+}

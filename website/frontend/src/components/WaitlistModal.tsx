@@ -64,7 +64,7 @@ export const WaitlistModal: React.FC<WaitlistModalProps> = ({
   const previewHandle = (entry?.email || email || 'you@studio.dev').split('@')[0].slice(0, 18)
   const previewRole = entry?.role || role
   const previewTrack = entry?.track || track
-  const previewTicket = entry?.ticket || '#0428'
+  const previewTicket = entry?.ticket || '#1'
 
   return (
     <AnimatePresence>
@@ -300,7 +300,7 @@ export const WaitlistModal: React.FC<WaitlistModalProps> = ({
                       value={email}
                       onChange={(e) => onEmailChange(e.target.value)}
                       placeholder="you@studio.dev"
-                      className="w-full h-[42px] px-3.5 rounded-[9px] bg-[#15161A] border border-white/[0.1] focus:border-[#2B948B] focus:outline-none text-[13.5px] text-white placeholder:text-[#5E5E6A] transition-colors"
+                      className="waitlist-dark-input w-full h-[42px] px-3.5 rounded-[9px] bg-[#15161A] border border-white/[0.1] focus:border-[#2B948B] focus:outline-none text-[13.5px] text-white placeholder:text-[#5E5E6A] transition-colors"
                     />
                     {error && <p className="text-[12px] text-[#F87171]">{error}</p>}
                   </div>
