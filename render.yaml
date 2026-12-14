@@ -2,7 +2,7 @@ services:
   - type: web
     name: frictioneer-backend
     runtime: node
-    plan: starter
+    plan: free
     rootDir: backend
     buildCommand: npm install && npm run build
     startCommand: npm start
