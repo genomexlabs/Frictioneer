@@ -25,7 +25,8 @@ export class CredentialsStore {
   constructor() {
     const userDir = app.getPath('userData')
     this.filePath = join(userDir, 'Frictioneer-credentials.json')
-    const defaultRoot = join(app.getPath('documents'), 'FrictioneerProjects')
+    // Dedicated user-space workspace outside Windows system dirs, AppData, and the IDE app folder
+    const defaultRoot = join(app.getPath('home'), 'FrictioneerWorkspace')
 
     const defaults: FrictioneerCredentials = {
       tinkerApiKey: process.env.TINKER_API_KEY || '',
@@ -62,11 +63,28 @@ export class CredentialsStore {
   }
 
   ensureProjectsRoot(): string {
-    const root = this.data.defaultProjectsRoot
-    if (root && !existsSync(root)) {
-      mkdirSync(root, { recursive: true })
+    const safeDefault = join(app.getPath('home'), 'FrictioneerWorkspace')
+    const root = (this.data.defaultProjectsRoot || safeDefault).trim()
+    const lower = root.toLowerCase()
+    const appPath = app.getAppPath().toLowerCase()
+    const cwd = process.cwd().toLowerCase()
+    const isUnsafe =
+      !root ||
+      lower.includes('\\windows') ||
+      lower.includes('\\program files') ||
+      lower.includes('\\programdata') ||
+      lower.includes('\\appdata\\') ||
+      lower.startsWith(appPath) ||
+      lower.startsWith(cwd)
+
+    const resolvedRoot = isUnsafe ? safeDefault : root
+    if (resolvedRoot !== this.data.defaultProjectsRoot) {
+      this.data.defaultProjectsRoot = resolvedRoot
     }
-    return root
+    if (!existsSync(resolvedRoot)) {
+      mkdirSync(resolvedRoot, { recursive: true })
+    }
+    return resolvedRoot
   }
 
   getAll(): FrictioneerCredentials {

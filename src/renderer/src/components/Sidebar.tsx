@@ -14,7 +14,6 @@ import {
   Layers,
   Globe,
   Lock,
-  Check,
   Archive,
   Pin,
   Pencil,
@@ -22,7 +21,8 @@ import {
   FolderOpen,
   Trash2,
   ArrowUpRight,
-  Radio
+  Radio,
+  MessagesSquare
 } from 'lucide-react'
 import { useStudioStore, ThreadItem } from '../store/useStudioStore'
 import { Tooltip } from './Tooltip'
@@ -142,7 +142,18 @@ export const Sidebar: React.FC = () => {
           </div>
 
           <div className="space-y-1">
-            {visibleThreads.map((thread) => {
+            {visibleThreads.length === 0 ? (
+              <div className="px-3 py-10 flex flex-col items-center justify-center text-center select-none">
+                <MessagesSquare className="w-6 h-6 text-[#4E4E58] mb-2.5 stroke-[1.6]" />
+                <div className="text-[12.5px] font-medium text-[#7E7E8A]">
+                  Nothing to show here
+                </div>
+                <div className="text-[11px] text-[#565662] mt-1">
+                  Start a new chat to build your history
+                </div>
+              </div>
+            ) : (
+              visibleThreads.map((thread) => {
               const isSelected =
                 activeTopTab?.kind === 'conversation' && activeThreadId === thread.id
               const isRenaming = renamingId === thread.id
@@ -196,17 +207,6 @@ export const Sidebar: React.FC = () => {
                           {thread.updatedAgo}
                         </span>
                         <div className="hidden group-hover:flex items-center gap-0.5 shrink-0">
-                          <Tooltip label="Settle" side="top">
-                            <button
-                              onClick={(e) => {
-                                e.stopPropagation()
-                                archiveThread(thread.id)
-                              }}
-                              className="w-5 h-5 rounded flex items-center justify-center text-[#848490] hover:text-white hover:bg-white/[0.08]"
-                            >
-                              <Check className="w-3 h-3" />
-                            </button>
-                          </Tooltip>
                           <Tooltip label="Archive" side="top">
                             <button
                               onClick={(e) => {
@@ -238,7 +238,8 @@ export const Sidebar: React.FC = () => {
                   </div>
                 </div>
               )
-            })}
+              })
+            )}
           </div>
         </div>
       </div>

@@ -7,7 +7,9 @@ import { ExploreView } from './components/ExploreView'
 import { SettingsView } from './components/SettingsView'
 import { CaptainModal } from './components/CaptainModal'
 import { OnboardingFlow } from './components/OnboardingFlow'
-import { subscribeAuthState } from './lib/firebase'
+import { PostLoginOnboarding } from './components/PostLoginOnboarding'
+import { PixelSwarmCanvas } from './components/PixelSwarmCanvas'
+import { loadUserOnboardingFromFirestore, subscribeAuthState } from './lib/firebase'
 import { useStudioStore } from './store/useStudioStore'
 
 export const App: React.FC = () => {
@@ -22,6 +24,8 @@ export const App: React.FC = () => {
   } = useStudioStore()
   const [authChecked, setAuthChecked] = useState(false)
   const [showOnboarding, setShowOnboarding] = useState(false)
+  const [showProfileOnboarding, setShowProfileOnboarding] = useState(false)
+  const [showFishCanvas, setShowFishCanvas] = useState(true)
   const hydratedUidRef = useRef<string | null>(null)
 
   useEffect(() => {
@@ -60,9 +64,29 @@ export const App: React.FC = () => {
     if (authUser?.uid && hydratedUidRef.current !== authUser.uid) {
       hydratedUidRef.current = authUser.uid
       hydrateThreadsFromCloud(authUser.uid)
+
+      // Check if this user has completed first-time profile onboarding
+      const localKey = `frictioneer_profile_onboarded_${authUser.uid}`
+      if (!localStorage.getItem(localKey)) {
+        loadUserOnboardingFromFirestore(authUser.uid)
+          .then((existing) => {
+            if (existing) {
+              localStorage.setItem(localKey, JSON.stringify(existing))
+              setShowProfileOnboarding(false)
+            } else {
+              setShowProfileOnboarding(true)
+            }
+          })
+          .catch(() => {
+            setShowProfileOnboarding(true)
+          })
+      } else {
+        setShowProfileOnboarding(false)
+      }
     }
     if (!authUser) {
       hydratedUidRef.current = null
+      setShowProfileOnboarding(false)
     }
   }, [authUser, hydrateThreadsFromCloud])
 
@@ -89,6 +113,15 @@ export const App: React.FC = () => {
 
   const activeTab = topTabs.find((t) => t.id === activeTopTabId) ?? topTabs[0]
   const isSettings = activeTab?.kind === 'settings'
+  const isNewThread = activeTab?.kind === 'new-thread'
+
+  useEffect(() => {
+    if (isNewThread) {
+      setShowFishCanvas(true)
+    } else if (activeTab?.kind === 'explore' || isSettings) {
+      setShowFishCanvas(false)
+    }
+  }, [isNewThread, activeTab?.kind, isSettings])
 
   if (!authChecked) {
     return <div className="h-screen w-screen bg-[#0A0A0B]" />
@@ -96,6 +129,15 @@ export const App: React.FC = () => {
 
   if (showOnboarding) {
     return <OnboardingFlow onComplete={() => setShowOnboarding(false)} />
+  }
+
+  if (showProfileOnboarding && authUser) {
+    return (
+      <PostLoginOnboarding
+        user={authUser}
+        onComplete={() => setShowProfileOnboarding(false)}
+      />
+    )
   }
 
   return (
@@ -115,7 +157,7 @@ export const App: React.FC = () => {
 
           {/* Inset Rounded Main Workspace Container */}
           <main
-            className="flex-1 min-w-0 h-full rounded-tl-[12px] border-t border-l overflow-hidden flex flex-col"
+            className="relative flex-1 min-w-0 h-full rounded-tl-[12px] border-t border-l overflow-hidden flex flex-col"
             style={{
               backgroundColor: 'var(--bg-canvas)',
               borderColor: 'var(--border-subtle)'
@@ -127,6 +169,12 @@ export const App: React.FC = () => {
               <ConversationView />
             ) : (
               <NewThreadView />
+            )}
+            {showFishCanvas && (
+              <PixelSwarmCanvas
+                exiting={!isNewThread}
+                onExitComplete={() => setShowFishCanvas(false)}
+              />
             )}
           </main>
         </div>

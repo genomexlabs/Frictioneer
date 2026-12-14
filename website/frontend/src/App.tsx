@@ -23,12 +23,15 @@ import {
 } from 'lucide-react'
 import { useFormspark } from '@formspark/use-formspark'
 import HalftoneWordmarkFooter from './components/ui/halftone-wordmark-footer'
-import { claimSequentialWaitlistNumber } from './lib/waitlistCounter'
+import {
+  enqueueWaitlistSubmission,
+  flushWaitlistQueue,
+  getOptimisticPassTicket
+} from './lib/waitlistQueue'
 
 // Form ID comes from the environment (Vercel: VITE_FORMSPARK_FORM_ID). Never hardcoded.
 const FORMSPARK_FORM_ID = import.meta.env.VITE_FORMSPARK_FORM_ID || ''
 import {
-  WaitlistModal,
   type WaitlistEntry,
   type WaitlistRole,
   type PhysicsTrack
@@ -247,12 +250,12 @@ export const App: React.FC = () => {
   const [selectedProviderIdx, setSelectedProviderIdx] = useState(0)
   const [heroRightTab, setHeroRightTab] = useState<'terminal' | 'files' | 'viewport'>('terminal')
 
-  const [waitlistOpen, setWaitlistOpen] = useState(false)
   const [waitlistSuccessOpen, setWaitlistSuccessOpen] = useState(false)
   const [waitlistEmail, setWaitlistEmail] = useState('')
-  const [waitlistRole, setWaitlistRole] = useState<WaitlistRole>('Solo Dev')
-  const [waitlistTrack, setWaitlistTrack] = useState<PhysicsTrack>('Destruction')
+  const [waitlistRole] = useState<WaitlistRole>('Solo Dev')
+  const [waitlistTrack] = useState<PhysicsTrack>('Destruction')
   const [waitlistError, setWaitlistError] = useState<string | null>(null)
+  const waitlistInputRef = useRef<HTMLInputElement | null>(null)
   const [waitlistEntry, setWaitlistEntry] = useState<WaitlistEntry | null>(() => {
     try {
       const saved = localStorage.getItem('frictioneer_waitlist_v2')
@@ -355,11 +358,42 @@ export const App: React.FC = () => {
     }
   }
 
-  const [submitToFormspark, submittingWaitlist] = useFormspark({ formId: FORMSPARK_FORM_ID })
+  const scrollToWaitlistInput = () => {
+    if (smootherRef.current) {
+      smootherRef.current.scrollTo('#waitlist-input', true, 'center center')
+    } else {
+      document
+        .getElementById('waitlist-input')
+        ?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+    }
+    setTimeout(() => {
+      waitlistInputRef.current?.focus({ preventScroll: true })
+    }, 450)
+  }
 
-  const handleWaitlistSubmit = async (e: React.FormEvent) => {
+  // Flush any queued offline waitlist signups on load or when connection returns
+  useEffect(() => {
+    const syncTicket = (resolvedEmail: string, ticket: string) => {
+      setWaitlistEntry((prev) => {
+        if (!prev || prev.email.toLowerCase() !== resolvedEmail.toLowerCase()) return prev
+        const updated = { ...prev, ticket }
+        try {
+          localStorage.setItem('frictioneer_waitlist_v2', JSON.stringify(updated))
+        } catch {
+          // ignore
+        }
+        return updated
+      })
+    }
+
+    void flushWaitlistQueue(FORMSPARK_FORM_ID, syncTicket)
+    const onOnline = () => void flushWaitlistQueue(FORMSPARK_FORM_ID, syncTicket)
+    window.addEventListener('online', onOnline)
+    return () => window.removeEventListener('online', onOnline)
+  }, [])
+
+  const handleWaitlistSubmit = (e: React.FormEvent) => {
     e.preventDefault()
-    if (submittingWaitlist) return
     const trimmed = waitlistEmail.trim()
     if (!trimmed || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmed)) {
       setWaitlistError('Please enter a valid email address.')
@@ -367,49 +401,39 @@ export const App: React.FC = () => {
     }
     setWaitlistError(null)
 
-    const ticket = await claimSequentialWaitlistNumber(trimmed, waitlistRole, waitlistTrack)
-
-    if (FORMSPARK_FORM_ID) {
-      try {
-        await submitToFormspark({
-          email: trimmed,
-          role: waitlistRole,
-          track: waitlistTrack,
-          passNumber: ticket,
-          source: 'frictioneer-landing'
-        })
-      } catch {
-        setWaitlistError('Could not reach the waitlist right now. Please try again in a moment.')
-        return
-      }
-    } else {
-      console.warn('VITE_FORMSPARK_FORM_ID is not set; waitlist signup was only saved locally.')
-    }
-
+    // Instant UI transition (0ms wait): show the post-waitlist screen immediately
+    const optimisticTicket = getOptimisticPassTicket()
     const entry: WaitlistEntry = {
       email: trimmed,
       role: waitlistRole,
       track: waitlistTrack,
-      ticket
+      ticket: optimisticTicket
     }
     setWaitlistEntry(entry)
-    setWaitlistOpen(false)
     setWaitlistSuccessOpen(true)
     try {
       localStorage.setItem('frictioneer_waitlist_v2', JSON.stringify(entry))
     } catch {
       // ignore
     }
-  }
 
-  const resetWaitlist = () => {
-    setWaitlistEntry(null)
-    setWaitlistEmail('')
-    try {
-      localStorage.removeItem('frictioneer_waitlist_v2')
-    } catch {
-      // ignore
-    }
+    // Queue Formspark + Firestore sequential counter delivery in background with auto-retry
+    enqueueWaitlistSubmission(
+      { email: trimmed, role: waitlistRole, track: waitlistTrack },
+      FORMSPARK_FORM_ID,
+      (resolvedEmail, realTicket) => {
+        setWaitlistEntry((prev) => {
+          if (!prev || prev.email.toLowerCase() !== resolvedEmail.toLowerCase()) return prev
+          const updated = { ...prev, ticket: realTicket }
+          try {
+            localStorage.setItem('frictioneer_waitlist_v2', JSON.stringify(updated))
+          } catch {
+            // ignore
+          }
+          return updated
+        })
+      }
+    )
   }
 
   const handleHeroMove = (e: React.MouseEvent<HTMLElement>) => {
@@ -423,8 +447,8 @@ export const App: React.FC = () => {
 
   return (
     <>
-      <div id="smooth-wrapper" ref={wrapperRef}>
-        <div id="smooth-content" ref={contentRef} className="min-h-screen bg-[#0A0A0B] text-[#ECECEF] flex flex-col">
+      <div id="smooth-wrapper" ref={wrapperRef} className="overflow-x-hidden">
+        <div id="smooth-content" ref={contentRef} className="min-h-screen bg-[#0A0A0B] text-[#ECECEF] flex flex-col overflow-x-hidden">
           {/* ===================================================================== */}
           {/* SECTION 1: UNOBSTRUCTED KINETIC POSTER HERO + BRIDGING IDE DASHBOARD  */}
           {/* ===================================================================== */}
@@ -495,30 +519,30 @@ export const App: React.FC = () => {
 
               <button
                 onClick={scrollToTop}
-                className="inline-flex items-center gap-2 sm:gap-2.5 font-cond font-black italic text-[24px] sm:text-[38px] tracking-[-0.02em] leading-none text-white"
+                className="inline-flex items-center gap-2 sm:gap-2.5 font-cond font-black italic text-[20px] sm:text-[38px] tracking-[-0.02em] leading-none text-white shrink-0"
               >
                 <img
                   src="/logo.png"
                   alt="Frictioneer"
-                  className="w-7 h-7 sm:w-9 sm:h-9 rounded-[7px] sm:rounded-[8px] object-cover shadow-md"
+                  className="w-6 h-6 sm:w-9 sm:h-9 rounded-[6px] sm:rounded-[8px] object-cover shadow-md"
                 />
                 <span>
-                  FRICTIONEER<sup className="text-[10px] sm:text-[12px] not-italic ml-0.5 align-super">®</sup>
+                  FRICTIONEER<sup className="text-[9px] sm:text-[12px] not-italic ml-0.5 align-super">®</sup>
                 </span>
               </button>
 
               <button
-                onClick={() => setWaitlistOpen(true)}
-                className="group inline-flex items-center gap-2 sm:gap-2.5 text-white"
+                onClick={scrollToWaitlistInput}
+                className="group inline-flex items-center gap-1.5 sm:gap-2.5 text-white shrink-0"
               >
-                <span className="font-cond font-black italic text-[17px] sm:text-[28px] leading-none whitespace-nowrap">
+                <span className="font-cond font-black italic text-[14px] sm:text-[28px] leading-none whitespace-nowrap">
                   {waitlistEntry ? 'ON WAITLIST' : 'JOIN WAITLIST'}
                 </span>
-                <span className="w-[32px] h-[32px] sm:w-[44px] sm:h-[44px] rounded-full bg-[#111] text-white flex items-center justify-center group-hover:rotate-90 group-hover:scale-105 transition-transform duration-300 shadow-xl">
+                <span className="w-[28px] h-[28px] sm:w-[44px] sm:h-[44px] rounded-full bg-[#111] text-white flex items-center justify-center group-hover:rotate-90 group-hover:scale-105 transition-transform duration-300 shadow-xl">
                   {waitlistEntry ? (
-                    <Check className="w-4 h-4 sm:w-5 sm:h-5 stroke-[2.5] text-[#5EEAD4]" />
+                    <Check className="w-3.5 h-3.5 sm:w-5 sm:h-5 stroke-[2.5] text-[#5EEAD4]" />
                   ) : (
-                    <Plus className="w-4 h-4 sm:w-5 sm:h-5 stroke-[2.5]" />
+                    <Plus className="w-3.5 h-3.5 sm:w-5 sm:h-5 stroke-[2.5]" />
                   )}
                 </span>
               </button>
@@ -574,17 +598,21 @@ export const App: React.FC = () => {
 
             </div>
 
-            {/* Inline Email Waitlist Field (Formspark + Real Sequential Pass ID) */}
-            <div className="relative z-20 max-w-[580px] w-full mx-auto px-4 sm:px-8 pt-6 sm:pt-8 pb-10 sm:pb-12">
+            {/* Inline Email Waitlist Field (Single email section — all CTAs scroll here) */}
+            <div
+              id="waitlist-input"
+              className="relative z-20 max-w-[620px] w-full mx-auto px-4 sm:px-8 pt-5 sm:pt-8 pb-8 sm:pb-12 scroll-mt-24"
+            >
               {waitlistEntry ? (
-                <div className="h-[52px] sm:h-[58px] rounded-full bg-white text-[#111] shadow-[0_10px_34px_rgba(0,0,0,0.28)] flex items-center justify-center gap-2.5 px-6 font-cond font-extrabold text-[15px] sm:text-[18px] tracking-[0.04em]">
-                  <Check className="w-5 h-5 stroke-[3] text-[#2B948B]" />
-                  <span>YOU&apos;RE ON THE LIST · PASS {waitlistEntry.ticket}</span>
+                <div className="h-[48px] sm:h-[58px] rounded-full bg-white text-[#111] shadow-[0_10px_34px_rgba(0,0,0,0.28)] flex items-center justify-center gap-2 px-4 sm:px-6 font-cond font-extrabold text-[14px] sm:text-[18px] tracking-[0.04em]">
+                  <Check className="w-4 h-4 sm:w-5 sm:h-5 stroke-[3] text-[#2B948B] shrink-0" />
+                  <span className="truncate">YOU&apos;RE ON THE LIST · PASS {waitlistEntry.ticket}</span>
                 </div>
               ) : (
                 <form onSubmit={handleWaitlistSubmit} noValidate>
-                  <div className="flex items-center h-[52px] sm:h-[58px] rounded-full bg-white shadow-[0_10px_34px_rgba(0,0,0,0.28)] p-1.5 pl-6 sm:pl-7">
+                  <div className="flex items-center h-[48px] sm:h-[58px] rounded-full bg-white shadow-[0_10px_34px_rgba(0,0,0,0.28)] p-1 sm:p-1.5 overflow-hidden">
                     <input
+                      ref={waitlistInputRef}
                       type="email"
                       autoComplete="email"
                       value={waitlistEmail}
@@ -594,14 +622,13 @@ export const App: React.FC = () => {
                       }}
                       placeholder="Enter your email"
                       aria-label="Email address"
-                      className="waitlist-pill-input flex-1 min-w-0 h-full bg-white rounded-l-full pr-3 text-[#111] placeholder:text-[#8A8A8A] font-cond font-bold text-[16px] sm:text-[18px] tracking-[0.02em] outline-none"
+                      className="waitlist-pill-input flex-1 min-w-0 h-full bg-white pl-4 sm:pl-6 pr-2 sm:pr-3 text-[#111] placeholder:text-[#8A8A8A] font-cond font-bold text-[15px] sm:text-[18px] tracking-[0.02em] outline-none border-0"
                     />
                     <button
                       type="submit"
-                      disabled={submittingWaitlist}
-                      className="h-full px-5 sm:px-6 rounded-full bg-[#111] hover:bg-[#2B948B] disabled:opacity-60 text-white font-cond font-extrabold text-[13px] sm:text-[15px] tracking-[0.07em] whitespace-nowrap transition-colors shrink-0"
+                      className="h-full px-4 sm:px-6 rounded-full bg-[#111] hover:bg-[#2B948B] text-white font-cond font-extrabold text-[12px] sm:text-[15px] tracking-[0.07em] whitespace-nowrap transition-colors shrink-0"
                     >
-                      {submittingWaitlist ? 'JOINING…' : 'JOIN WAITLIST'}
+                      JOIN WAITLIST
                     </button>
                   </div>
                   {waitlistError && (
@@ -1081,7 +1108,9 @@ export const App: React.FC = () => {
                   </div>
 
                   <button
-                    onClick={() => setWaitlistOpen(true)}
+                    onClick={() =>
+                      waitlistEntry ? setWaitlistSuccessOpen(true) : scrollToWaitlistInput()
+                    }
                     className="mt-4 w-full h-[42px] bg-[#111] hover:bg-[#2B948B] text-white font-extrabold text-[14px] tracking-[0.08em] flex items-center justify-center transition-colors"
                   >
                     {waitlistEntry ? 'VIEW MY PASS' : 'RESERVE EARLY ACCESS →'}
@@ -1145,7 +1174,7 @@ export const App: React.FC = () => {
                       </li>
                       <li>
                         <button
-                          onClick={() => setWaitlistOpen(true)}
+                          onClick={scrollToWaitlistInput}
                           className="hover:text-white transition-colors"
                         >
                           Private Beta
@@ -1241,7 +1270,7 @@ export const App: React.FC = () => {
                     <ul className="space-y-2 text-[#A4A4B2]">
                       <li>
                         <button
-                          onClick={() => setWaitlistOpen(true)}
+                          onClick={scrollToWaitlistInput}
                           className="hover:text-white transition-colors"
                         >
                           Claim Studio Pass
@@ -1249,7 +1278,7 @@ export const App: React.FC = () => {
                       </li>
                       <li>
                         <button
-                          onClick={() => setWaitlistOpen(true)}
+                          onClick={scrollToWaitlistInput}
                           className="hover:text-white transition-colors"
                         >
                           Studio Onboarding
@@ -1287,25 +1316,6 @@ export const App: React.FC = () => {
           </HalftoneWordmarkFooter>
         </div>
       </div>
-
-      {/* Fixed 3D Interactive Waitlist Modal (outside ScrollSmoother wrapper) */}
-      <WaitlistModal
-        open={waitlistOpen}
-        onClose={() => setWaitlistOpen(false)}
-        entry={waitlistEntry}
-        email={waitlistEmail}
-        role={waitlistRole}
-        track={waitlistTrack}
-        error={waitlistError}
-        onEmailChange={(v) => {
-          setWaitlistEmail(v)
-          if (waitlistError) setWaitlistError(null)
-        }}
-        onRoleChange={setWaitlistRole}
-        onTrackChange={setWaitlistTrack}
-        onSubmit={handleWaitlistSubmit}
-        onReset={resetWaitlist}
-      />
 
       {/* Full-Screen Pitch-Black Post-Waitlist Meme Takeover */}
       <AnimatePresence>

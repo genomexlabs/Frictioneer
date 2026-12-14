@@ -235,6 +235,10 @@ export const ConversationView: React.FC = () => {
   const [scrollTurnIdx, setScrollTurnIdx] = useState<number>(-1)
   const chatScrollRef = useRef<HTMLDivElement | null>(null)
   const msgRefs = useRef<Record<string, HTMLDivElement | null>>({})
+  const bottomAnchorRef = useRef<HTMLDivElement | null>(null)
+  const autoFollowRef = useRef<boolean>(true)
+  const prevLastUserIdRef = useRef<string | null>(null)
+  const prevThreadIdRef = useRef<string | null>(null)
 
   const runningCount = activeTasks.filter((t) => t.status === 'running').length
   const waitingCount = activeTasks.filter((t) => t.status === 'waiting').length
@@ -246,10 +250,9 @@ export const ConversationView: React.FC = () => {
     .join(', ')
 
   const thread = threads.find((t) => t.id === activeThreadId) ?? threads[0]
-  if (!thread) return null
 
   const subTabs: Array<{ id: SubTabKind; label: string; icon?: React.ReactNode }> = [
-    { id: 'main', label: thread.title, icon: <Monitor className="w-3.5 h-3.5" /> },
+    { id: 'main', label: thread?.title || 'Thread', icon: <Monitor className="w-3.5 h-3.5" /> },
     { id: 'side', label: 'New side thread' },
     { id: 'viewport', label: 'Live Viewport', icon: <Box className="w-3.5 h-3.5" /> },
     { id: 'assets', label: '3D Assets', icon: <Layers className="w-3.5 h-3.5" /> },
@@ -257,7 +260,7 @@ export const ConversationView: React.FC = () => {
   ]
 
   const isChatTab = activeSubTab === 'main' || activeSubTab === 'side'
-  const messages = activeSubTab === 'side' ? thread.sideMessages : thread.messages
+  const messages = thread ? (activeSubTab === 'side' ? thread.sideMessages : thread.messages) : []
   const hasRightTools = viewportSplitOpen || terminalOpen || Boolean(inspectedFile)
 
   const turns: Array<{ id: string; prompt: string; reply: string }> = []
@@ -290,7 +293,13 @@ export const ConversationView: React.FC = () => {
 
   const handleChatScroll = () => {
     const container = chatScrollRef.current
-    if (!container || turns.length === 0) return
+    if (!container) return
+
+    // Pause auto-follow if the user scrolled up away from the bottom
+    const distFromBottom = container.scrollHeight - container.scrollTop - container.clientHeight
+    autoFollowRef.current = distFromBottom < 110
+
+    if (turns.length === 0) return
     const containerTop = container.getBoundingClientRect().top
     let bestIdx = 0
     let bestDist = Infinity
@@ -306,6 +315,58 @@ export const ConversationView: React.FC = () => {
     setScrollTurnIdx(bestIdx)
     setActiveTurnId(turns[bestIdx]?.id ?? null)
   }
+
+  // Find index of the latest user prompt so we can give the latest turn full-viewport room
+  let lastUserIdx = -1
+  for (let i = messages.length - 1; i >= 0; i--) {
+    if (messages[i].role === 'user') {
+      lastUserIdx = i
+      break
+    }
+  }
+  const lastUserMsgId = lastUserIdx >= 0 ? messages[lastUserIdx].id : null
+  const lastMsg = messages[messages.length - 1]
+  const lastMsgSignal = lastMsg
+    ? `${lastMsg.id}:${lastMsg.isPending ? 1 : 0}:${lastMsg.steps?.length || 0}:${lastMsg.content.length}:${lastMsg.liveStatus || ''}`
+    : ''
+
+  // On thread switch or new user prompt: scroll so newest prompt sits cleanly at top-right
+  useEffect(() => {
+    if (!isChatTab || !lastUserMsgId || !thread) return
+    const threadChanged = prevThreadIdRef.current !== thread.id
+    const newPromptArrived = prevLastUserIdRef.current !== lastUserMsgId
+
+    prevThreadIdRef.current = thread.id
+    prevLastUserIdRef.current = lastUserMsgId
+
+    if (newPromptArrived || threadChanged) {
+      autoFollowRef.current = true
+      requestAnimationFrame(() => {
+        const el = msgRefs.current[lastUserMsgId]
+        if (el) {
+          el.scrollIntoView({ behavior: threadChanged ? 'auto' : 'smooth', block: 'start' })
+        }
+      })
+    }
+  }, [isChatTab, thread?.id, lastUserMsgId])
+
+  // As AI streams new steps/content: follow the bottom smoothly once content fills the viewport
+  useEffect(() => {
+    if (!isChatTab || !autoFollowRef.current) return
+    const container = chatScrollRef.current
+    const anchor = bottomAnchorRef.current
+    if (!container || !anchor) return
+
+    requestAnimationFrame(() => {
+      const cRect = container.getBoundingClientRect()
+      const aRect = anchor.getBoundingClientRect()
+      if (aRect.bottom > cRect.bottom - 16) {
+        anchor.scrollIntoView({ behavior: 'smooth', block: 'end' })
+      }
+    })
+  }, [isChatTab, lastMsgSignal])
+
+  if (!thread) return null
 
   // Sliding window of max 10 prompt ticks following the user's scroll position
   const MAX_VISIBLE_TICKS = 10
@@ -505,150 +566,167 @@ export const ConversationView: React.FC = () => {
                   className="flex-1 overflow-y-auto px-6 py-5 space-y-5"
                 >
                   <div className="max-w-[840px] mx-auto space-y-5">
-                    {messages.map((msg) => (
-                      <div
-                        key={msg.id}
-                        ref={(el) => {
-                          if (msg.role === 'user') msgRefs.current[msg.id] = el
-                        }}
-                        className="space-y-2 scroll-mt-5"
-                      >
-                        {msg.role === 'user' ? (
-                          <div className="flex justify-end">
-                            <div className="max-w-[80%] rounded-[10px] px-3.5 py-2 bg-[#1D1D23] border border-white/[0.07] text-[13.5px] text-[#F1F1F4] leading-relaxed">
-                              {msg.content}
+                    {(() => {
+                      const earlierMessages =
+                        lastUserIdx > 0 ? messages.slice(0, lastUserIdx) : []
+                      const latestTurnMessages =
+                        lastUserIdx >= 0 ? messages.slice(lastUserIdx) : messages
+
+                      const renderMessage = (msg: (typeof messages)[number]) => (
+                        <div
+                          key={msg.id}
+                          ref={(el) => {
+                            if (msg.role === 'user') msgRefs.current[msg.id] = el
+                          }}
+                          className="space-y-2 scroll-mt-5"
+                        >
+                          {msg.role === 'user' ? (
+                            <div className="flex justify-end">
+                              <div className="max-w-[80%] rounded-[10px] px-3.5 py-2 bg-[#1D1D23] border border-white/[0.07] text-[13.5px] text-[#F1F1F4] leading-relaxed">
+                                {msg.content}
+                              </div>
                             </div>
-                          </div>
-                        ) : msg.isPending ? (
-                          <WorkingIndicator
-                            startedAt={msg.startedAt}
-                            liveStatus={msg.liveStatus}
-                            steps={msg.steps}
-                            onOpenFile={openInspectedFile}
-                          />
-                        ) : msg.isError ? (
-                          <div className="text-[13px] text-[#EF4444] leading-relaxed">
-                            {msg.content}
-                          </div>
-                        ) : (
-                          <div className="space-y-2.5">
-                            {/* Interleaved Agent Timeline: Thought -> Tool -> Write -> Verify */}
-                            {(() => {
-                              const hasSteps = Boolean(msg.steps && msg.steps.length > 0)
-                              const hasFiles = Boolean(
-                                msg.writtenFiles && msg.writtenFiles.length > 0
-                              )
-                              const isDeepWork =
-                                hasSteps ||
-                                hasFiles ||
-                                Boolean(msg.inlinePreview) ||
-                                (Boolean(msg.reasoning && msg.reasoning.length > 220) &&
-                                  (msg.durationSec ?? 0) >= 5)
-
-                              if (!isDeepWork) return null
-                              return (
-                                <div className="space-y-1.5">
-                                  {msg.durationSec && (
-                                    <div className="text-[12px] text-[#6E6E78]">
-                                      Worked for {msg.durationSec}s
-                                    </div>
-                                  )}
-
-                                  {hasSteps ? (
-                                    <div className="space-y-1.5 py-0.5">
-                                      {msg.steps!.map((st) => (
-                                        <AgentStepRow
-                                          key={st.id}
-                                          step={st}
-                                          onOpenFile={openInspectedFile}
-                                        />
-                                      ))}
-                                    </div>
-                                  ) : (
-                                    <>
-                                      {msg.reasoning && (
-                                        <ThoughtAccordion
-                                          reasoning={msg.reasoning}
-                                          durationSec={msg.durationSec}
-                                        />
-                                      )}
-                                      {hasFiles && (
-                                        <div className="space-y-1.5 py-0.5">
-                                          {msg.writtenFiles!.map((wf, idx) => {
-                                            const fileName =
-                                              wf.relativePath.split('/').pop() || wf.relativePath
-                                            return (
-                                              <button
-                                                key={idx}
-                                                onClick={() => openInspectedFile(wf)}
-                                                className="flex items-center gap-2 text-[12.5px] text-[#8E8E96] hover:text-white group transition-colors"
-                                              >
-                                                <GitCommitHorizontal className="w-3.5 h-3.5 text-[#6E6E76]" />
-                                                <span>Wrote</span>
-                                                <span className="font-mono text-[#5EEAD4] group-hover:underline">
-                                                  {fileName}
-                                                </span>
-                                                <span className="font-mono text-[11.5px] text-[#4ADE80]">
-                                                  +{wf.addedLines}
-                                                </span>
-                                                <span className="font-mono text-[11.5px] text-[#F87171]/80">
-                                                  -{wf.removedLines || 0}
-                                                </span>
-                                              </button>
-                                            )
-                                          })}
-                                        </div>
-                                      )}
-                                    </>
-                                  )}
-                                </div>
-                              )
-                            })()}
-
-                            <MarkdownText
-                              content={msg.content}
-                              writtenFiles={msg.writtenFiles}
+                          ) : msg.isPending ? (
+                            <WorkingIndicator
+                              startedAt={msg.startedAt}
+                              liveStatus={msg.liveStatus}
+                              steps={msg.steps}
                               onOpenFile={openInspectedFile}
                             />
+                          ) : msg.isError ? (
+                            <div className="text-[13px] text-[#EF4444] leading-relaxed">
+                              {msg.content}
+                            </div>
+                          ) : (
+                            <div className="space-y-2.5">
+                              {/* Interleaved Agent Timeline: Thought -> Tool -> Write -> Verify */}
+                              {(() => {
+                                const hasSteps = Boolean(msg.steps && msg.steps.length > 0)
+                                const hasFiles = Boolean(
+                                  msg.writtenFiles && msg.writtenFiles.length > 0
+                                )
+                                const isDeepWork =
+                                  hasSteps ||
+                                  hasFiles ||
+                                  Boolean(msg.inlinePreview) ||
+                                  (Boolean(msg.reasoning && msg.reasoning.length > 220) &&
+                                    (msg.durationSec ?? 0) >= 5)
 
-                            {/* Inline Playable HTML Sandbox Preview Card (only when an actual playable HTML artifact is built) */}
-                            {msg.inlinePreview && (
-                              <div className="mt-3 max-w-[560px] rounded-[11px] overflow-hidden border border-white/[0.1] bg-[#0B0B0D] shadow-[0_12px_32px_rgba(0,0,0,0.45)]">
-                                <div className="h-[30px] px-3 flex items-center justify-between bg-[#141416] border-b border-white/[0.06] text-[11px] text-[#9A9AA2] select-none">
-                                  <span className="font-mono truncate">
-                                    {msg.inlinePreview.title}
-                                  </span>
-                                  <Tooltip label="Expand in side panel" side="top">
-                                    <button
-                                      onClick={() => {
-                                        if (!viewportSplitOpen) toggleViewportSplit()
-                                      }}
-                                      className="w-5 h-5 rounded flex items-center justify-center text-[#84848A] hover:text-white hover:bg-white/[0.08]"
-                                    >
-                                      <Maximize2 className="w-3 h-3" />
-                                    </button>
-                                  </Tooltip>
-                                </div>
+                                if (!isDeepWork) return null
+                                return (
+                                  <div className="space-y-1.5">
+                                    {msg.durationSec && (
+                                      <div className="text-[12px] text-[#6E6E78]">
+                                        Worked for {msg.durationSec}s
+                                      </div>
+                                    )}
 
-                                <div className="w-full h-[315px] relative">
-                                  {msg.inlinePreview.kind === 'html-sandbox' &&
-                                  msg.inlinePreview.htmlContent ? (
-                                    <iframe
-                                      title={msg.inlinePreview.title}
-                                      sandbox="allow-scripts"
-                                      srcDoc={msg.inlinePreview.htmlContent}
-                                      className="w-full h-full border-0 bg-black"
-                                    />
-                                  ) : (
-                                    <LiveViewport compact />
-                                  )}
+                                    {hasSteps ? (
+                                      <div className="space-y-1.5 py-0.5">
+                                        {msg.steps!.map((st) => (
+                                          <AgentStepRow
+                                            key={st.id}
+                                            step={st}
+                                            onOpenFile={openInspectedFile}
+                                          />
+                                        ))}
+                                      </div>
+                                    ) : (
+                                      <>
+                                        {msg.reasoning && (
+                                          <ThoughtAccordion
+                                            reasoning={msg.reasoning}
+                                            durationSec={msg.durationSec}
+                                          />
+                                        )}
+                                        {hasFiles && (
+                                          <div className="space-y-1.5 py-0.5">
+                                            {msg.writtenFiles!.map((wf, idx) => {
+                                              const fileName =
+                                                wf.relativePath.split('/').pop() || wf.relativePath
+                                              return (
+                                                <button
+                                                  key={idx}
+                                                  onClick={() => openInspectedFile(wf)}
+                                                  className="flex items-center gap-2 text-[12.5px] text-[#8E8E96] hover:text-white group transition-colors"
+                                                >
+                                                  <GitCommitHorizontal className="w-3.5 h-3.5 text-[#6E6E76]" />
+                                                  <span>Wrote</span>
+                                                  <span className="font-mono text-[#5EEAD4] group-hover:underline">
+                                                    {fileName}
+                                                  </span>
+                                                  <span className="font-mono text-[11.5px] text-[#4ADE80]">
+                                                    +{wf.addedLines}
+                                                  </span>
+                                                  <span className="font-mono text-[11.5px] text-[#F87171]/80">
+                                                    -{wf.removedLines || 0}
+                                                  </span>
+                                                </button>
+                                              )
+                                            })}
+                                          </div>
+                                        )}
+                                      </>
+                                    )}
+                                  </div>
+                                )
+                              })()}
+
+                              <MarkdownText
+                                content={msg.content}
+                                writtenFiles={msg.writtenFiles}
+                                onOpenFile={openInspectedFile}
+                              />
+
+                              {/* Inline Playable HTML Sandbox Preview Card (only when an actual playable HTML artifact is built) */}
+                              {msg.inlinePreview && (
+                                <div className="mt-3 max-w-[560px] rounded-[11px] overflow-hidden border border-white/[0.1] bg-[#0B0B0D] shadow-[0_12px_32px_rgba(0,0,0,0.45)]">
+                                  <div className="h-[30px] px-3 flex items-center justify-between bg-[#141416] border-b border-white/[0.06] text-[11px] text-[#9A9AA2] select-none">
+                                    <span className="font-mono truncate">
+                                      {msg.inlinePreview.title}
+                                    </span>
+                                    <Tooltip label="Expand in side panel" side="top">
+                                      <button
+                                        onClick={() => {
+                                          if (!viewportSplitOpen) toggleViewportSplit()
+                                        }}
+                                        className="w-5 h-5 rounded flex items-center justify-center text-[#84848A] hover:text-white hover:bg-white/[0.08]"
+                                      >
+                                        <Maximize2 className="w-3 h-3" />
+                                      </button>
+                                    </Tooltip>
+                                  </div>
+
+                                  <div className="w-full h-[315px] relative">
+                                    {msg.inlinePreview.kind === 'html-sandbox' &&
+                                    msg.inlinePreview.htmlContent ? (
+                                      <iframe
+                                        title={msg.inlinePreview.title}
+                                        sandbox="allow-scripts"
+                                        srcDoc={msg.inlinePreview.htmlContent}
+                                        className="w-full h-full border-0 bg-black"
+                                      />
+                                    ) : (
+                                      <LiveViewport compact />
+                                    )}
+                                  </div>
                                 </div>
-                              </div>
-                            )}
+                              )}
+                            </div>
+                          )}
+                        </div>
+                      )
+
+                      return (
+                        <>
+                          {earlierMessages.map(renderMessage)}
+                          <div className="min-h-[calc(100vh-230px)] space-y-5 flex flex-col">
+                            {latestTurnMessages.map(renderMessage)}
+                            <div ref={bottomAnchorRef} className="h-2 shrink-0" />
                           </div>
-                        )}
-                      </div>
-                    ))}
+                        </>
+                      )
+                    })()}
                   </div>
                 </div>
               )}

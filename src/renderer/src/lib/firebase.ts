@@ -14,6 +14,7 @@ import {
   getFirestore,
   collection,
   doc,
+  getDoc,
   getDocs,
   setDoc,
   deleteDoc,
@@ -210,4 +211,45 @@ export async function loadUserThreadsFromFirestore(uid: string): Promise<ThreadI
 export async function deleteThreadFromFirestore(uid: string, threadId: string): Promise<void> {
   if (!uid || !threadId) return
   await deleteDoc(doc(db, 'users', uid, 'threads', threadId))
+}
+
+export interface UserOnboardingProfile {
+  fullName: string
+  phone?: string
+  role: string
+  focusAreas: string[]
+  teamSize: string
+  organization?: string
+  primaryEngine: string
+  referralSource?: string
+  referralOther?: string
+  completedAtMs: number
+}
+
+export async function saveUserOnboardingToFirestore(
+  uid: string,
+  profile: UserOnboardingProfile
+): Promise<void> {
+  if (!uid) return
+  await setDoc(
+    doc(db, 'users', uid, 'profile', 'onboarding'),
+    {
+      ...stripUndefinedDeep(profile),
+      updatedAt: serverTimestamp()
+    },
+    { merge: true }
+  )
+}
+
+export async function loadUserOnboardingFromFirestore(
+  uid: string
+): Promise<UserOnboardingProfile | null> {
+  if (!uid) return null
+  try {
+    const snap = await getDoc(doc(db, 'users', uid, 'profile', 'onboarding'))
+    if (!snap.exists()) return null
+    return snap.data() as UserOnboardingProfile
+  } catch {
+    return null
+  }
 }

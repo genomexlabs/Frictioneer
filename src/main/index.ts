@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, writeFileSync } from 'fs'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 import { MCPBridgeManager } from './mcpHost'
 import { CredentialsStore, FrictioneerCredentials } from './credentials'
-import { runAgentChat, ChatTurnInput } from './llmClient'
+import { abortAgentRun, runAgentChat, ChatTurnInput } from './llmClient'
 import { TerminalManager } from './terminalManager'
 import { installFrictioneerUnityBridge } from './unityBridge'
 import { SystemBrowserAuthBridge } from './authBridge'
@@ -164,6 +164,10 @@ app.whenReady().then(() => {
         mainWindow.webContents.send('agent:event', ev)
       }
     })
+  })
+
+  ipcMain.handle('agent:abort', (_, runId?: string) => {
+    return abortAgentRun(runId)
   })
 
   // Real Integrated Terminal IPC

@@ -16,7 +16,11 @@ import {
   RefreshCw,
   Download,
   CheckCircle2,
-  AlertCircle
+  AlertCircle,
+  Archive,
+  RotateCcw,
+  Trash2,
+  ExternalLink
 } from 'lucide-react'
 import { useStudioStore, SettingsSection } from '../store/useStudioStore'
 import { THEMES_CATALOG } from '../data/explore'
@@ -35,6 +39,7 @@ interface NavItem {
 const NAV_ITEMS: NavItem[] = [
   { id: 'general', label: 'General', group: 'Workspace', icon: <Settings className="w-3.5 h-3.5" /> },
   { id: 'appearance', label: 'Appearance', group: 'Workspace', icon: <Palette className="w-3.5 h-3.5" /> },
+  { id: 'archived', label: 'Archived chats', group: 'Workspace', icon: <Archive className="w-3.5 h-3.5" /> },
   { id: 'notifications', label: 'Notifications', group: 'Workspace', icon: <Bell className="w-3.5 h-3.5" /> },
   { id: 'shortcuts', label: 'Shortcuts', group: 'Workspace', icon: <Keyboard className="w-3.5 h-3.5" /> },
   { id: 'models', label: 'Models', group: 'Workspace', icon: <Cpu className="w-3.5 h-3.5" /> },
@@ -94,7 +99,11 @@ export const SettingsView: React.FC = () => {
     setBlenderBridgeEnabled,
     activeProject,
     appendTerminalLine,
-    authUser
+    authUser,
+    threads,
+    selectThread,
+    unarchiveThread,
+    deleteThread
   } = useStudioStore()
 
   const [searchNav, setSearchNav] = useState('')
@@ -385,6 +394,88 @@ export const SettingsView: React.FC = () => {
                   </div>
                 </div>
               </section>
+            </>
+          )}
+
+          {/* 3. ARCHIVED CHATS */}
+          {settingsSection === 'archived' && (
+            <>
+              <div>
+                <h1 className="text-[22px] font-semibold text-[#F4F4F7] tracking-[-0.02em]">
+                  Archived chats
+                </h1>
+                <p className="text-[12.5px] text-[#848492] mt-1">
+                  View, restore, or permanently delete archived conversation threads.
+                </p>
+              </div>
+
+              {(() => {
+                const archived = threads.filter((t) => t.archived)
+                if (archived.length === 0) {
+                  return (
+                    <div className="rounded-[10px] bg-[#16171A] border border-white/[0.07] p-8 text-center space-y-2">
+                      <Archive className="w-6 h-6 text-[#5E5E6A] mx-auto" />
+                      <div className="text-[13.5px] font-medium text-[#D6D6DF]">
+                        No archived chats
+                      </div>
+                      <p className="text-[12px] text-[#7A7A88]">
+                        Archived threads from your sidebar will appear here so you can restore them anytime.
+                      </p>
+                    </div>
+                  )
+                }
+
+                return (
+                  <div className="rounded-[10px] bg-[#16171A] border border-white/[0.07] divide-y divide-white/[0.06]">
+                    {archived.map((t) => (
+                      <div
+                        key={t.id}
+                        className="px-4 py-3.5 flex items-center justify-between gap-4"
+                      >
+                        <div className="min-w-0">
+                          <div className="text-[13.5px] font-medium text-[#EFEFF4] truncate">
+                            {t.title}
+                          </div>
+                          <div className="text-[11.5px] text-[#7A7A88] mt-0.5 flex items-center gap-2 font-mono">
+                            <span>{t.projectTag}</span>
+                            <span>·</span>
+                            <span>{t.messages.length} messages</span>
+                            <span>·</span>
+                            <span>{t.updatedAgo}</span>
+                          </div>
+                        </div>
+
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <button
+                            onClick={() => {
+                              unarchiveThread(t.id)
+                              selectThread(t.id)
+                            }}
+                            className="h-[30px] px-2.5 rounded-[7px] bg-[#202127] hover:bg-[#2A2B33] text-[12px] text-[#E6E6EE] border border-white/[0.08] inline-flex items-center gap-1.5 transition-colors"
+                          >
+                            <ExternalLink className="w-3 h-3" />
+                            <span>Open</span>
+                          </button>
+                          <button
+                            onClick={() => unarchiveThread(t.id)}
+                            className="h-[30px] px-2.5 rounded-[7px] bg-[#191A1F] hover:bg-[#24252D] text-[12px] text-[#B8B8C4] hover:text-white border border-white/[0.08] inline-flex items-center gap-1.5 transition-colors"
+                          >
+                            <RotateCcw className="w-3 h-3" />
+                            <span>Restore</span>
+                          </button>
+                          <button
+                            onClick={() => deleteThread(t.id)}
+                            title="Delete permanently"
+                            className="h-[30px] w-[30px] rounded-[7px] bg-[#191A1F] hover:bg-[#EF4444]/15 text-[#8A8A96] hover:text-[#EF4444] border border-white/[0.08] inline-flex items-center justify-center transition-colors"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )
+              })()}
             </>
           )}
 

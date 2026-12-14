@@ -26,6 +26,7 @@ const api = {
   },
   agent: {
     chat: (input: Record<string, unknown>) => ipcRenderer.invoke('agent:chat', input),
+    abort: (runId?: string) => ipcRenderer.invoke('agent:abort', runId),
     onEvent: (cb: (event: Record<string, unknown>) => void) => {
       const listener = (_: Electron.IpcRendererEvent, payload: Record<string, unknown>) => cb(payload)
       ipcRenderer.on('agent:event', listener)

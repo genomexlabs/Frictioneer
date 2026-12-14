@@ -1,7 +1,6 @@
 import React from 'react'
 import { FolderPlus, Box, Layers } from 'lucide-react'
 import { Composer } from './Composer'
-import { PixelSwarmCanvas } from './PixelSwarmCanvas'
 import { useStudioStore } from '../store/useStudioStore'
 
 export const NewThreadView: React.FC = () => {
@@ -19,7 +18,6 @@ export const NewThreadView: React.FC = () => {
       className="flex-1 h-full dither-canvas-bg flex flex-col items-center justify-center px-6"
       style={{ backgroundColor: 'var(--bg-canvas)' }}
     >
-      <PixelSwarmCanvas />
       <div className="relative z-10 w-full max-w-[660px] -mt-14">
         <Composer
           showContextBar

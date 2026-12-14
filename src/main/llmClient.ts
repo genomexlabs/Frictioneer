@@ -1,9 +1,99 @@
+import { app } from 'electron'
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'fs'
-import { dirname, extname, join, normalize, relative } from 'path'
+import { dirname, extname, join, normalize, relative, resolve } from 'path'
 import { execSync } from 'child_process'
 import { CredentialsStore } from './credentials'
 import { codebaseRAG } from './ragIndex'
 import { installFrictioneerUnityBridge } from './unityBridge'
+
+/**
+ * Hard OS & self-protection guardrails:
+ * Ensures the agent can NEVER read, write, delete, or run commands inside
+ * Frictioneer's own app/source folder or Windows/OS system directories.
+ */
+function isProtectedSystemOrAppPath(candidatePath: string): boolean {
+  const norm = resolve(candidatePath).toLowerCase()
+  // Reject bare drive roots like "c:\" or "d:\"
+  if (/^[a-z]:\\?$/.test(norm)) return true
+
+  const protectedRoots: string[] = [
+    process.cwd(),
+    dirname(process.execPath),
+    'c:\\windows',
+    'c:\\program files',
+    'c:\\program files (x86)',
+    'c:\\programdata',
+    'c:\\system volume information'
+  ]
+  try {
+    protectedRoots.push(app.getAppPath(), app.getPath('userData'), app.getPath('appData'))
+  } catch {
+    // ignore if called before app ready
+  }
+
+  for (const raw of protectedRoots) {
+    if (!raw) continue
+    const p = resolve(raw).toLowerCase()
+    if (norm === p || norm.startsWith(`${p}\\`) || p.startsWith(`${norm}\\`)) {
+      return true
+    }
+  }
+  return false
+}
+
+function validateSafeCommand(command: string, targetRoot: string): string | null {
+  const cmd = command.trim()
+  if (!cmd) return 'Empty command.'
+
+  // 1) Block file/directory deletion & destructive disk operations
+  if (
+    /\b(rm|rmdir|rd|del|erase|remove-item|ri|clear-content|clc|unlink|format|diskpart|cipher|bcdedit)\b/i.test(
+      cmd
+    )
+  ) {
+    return 'Destructive file deletion commands are blocked by Frictioneer safety guardrails.'
+  }
+
+  // 2) Block killing processes, system shutdown, registry/permission tampering
+  if (
+    /\b(taskkill|stop-process|kill|shutdown|restart-computer|stop-computer|reg\s+(delete|add)|takeown|icacls|schtasks|sc\s+(delete|stop))\b/i.test(
+      cmd
+    )
+  ) {
+    return 'System/process modification commands are blocked by Frictioneer safety guardrails.'
+  }
+
+  // 3) Block destructive git operations
+  if (/\bgit\s+(clean|reset\s+--hard|checkout\s+--|push\s+--force|branch\s+-D)\b/i.test(cmd)) {
+    return 'Destructive git commands are blocked by Frictioneer safety guardrails.'
+  }
+
+  // 4) Block shell obfuscation / remote script piping
+  if (/\b(iex|invoke-expression|-enc\b|-encodedcommand\b|downloadstring)\b/i.test(cmd)) {
+    return 'Dynamic/encoded shell execution is blocked by Frictioneer safety guardrails.'
+  }
+
+  // 5) Block parent directory traversal outside the project workspace
+  if (/(^|[\s"'`])\.\.([\\/]|$)/i.test(cmd) || /\b(cd|sl|set-location|pushd)\s+\.\./i.test(cmd)) {
+    return 'Navigating outside the isolated project workspace is blocked.'
+  }
+
+  // 6) Block referencing system/app directories or drive paths outside targetRoot
+  if (/(c:\\windows|program files|programdata|\\appdata\\|agentic-game-builder)/i.test(cmd)) {
+    return 'Accessing OS system folders or Frictioneer application files is blocked.'
+  }
+
+  const normRoot = resolve(targetRoot).toLowerCase()
+  const driveMatches = cmd.match(/[a-zA-Z]:[\\/][^\s"'`]+/g) || []
+  for (const m of driveMatches) {
+    const resolvedArg = resolve(m).toLowerCase()
+    if (resolvedArg !== normRoot && !resolvedArg.startsWith(`${normRoot}\\`)) {
+      return `Path "${m}" is outside the isolated project workspace (${targetRoot}).`
+    }
+  }
+
+  return null
+}
 
 export interface ChatTurnInput {
   runId?: string
@@ -228,6 +318,7 @@ function safeResolve(targetRoot: string, relPath: string): { safeRel: string; fu
   }
   const fullPath = join(targetRoot, safeRel)
   if (!fullPath.toLowerCase().startsWith(targetRoot.toLowerCase())) return null
+  if (isProtectedSystemOrAppPath(fullPath)) return null
   return { safeRel, fullPath }
 }
 
@@ -614,8 +705,16 @@ async function executeToolCall(
 
     if (name === 'run_command') {
       const command = String(args.command || '')
-      if (!command.trim()) {
-        return { output: 'Empty command', label: 'Run command', error: true }
+      const blockReason = validateSafeCommand(command, targetRoot)
+      if (blockReason) {
+        return {
+          output: `GUARDRAIL BLOCKED: ${blockReason}`,
+          label: `Blocked unsafe command`,
+          detail: blockReason.slice(0, 80),
+          argsSummary: `PS> ${command}`,
+          outputPreview: `GUARDRAIL BLOCKED: ${blockReason}`,
+          error: true
+        }
       }
       const stdout = execSync(command, {
         cwd: targetRoot,
@@ -648,18 +747,41 @@ async function executeToolCall(
   }
 }
 
+const activeRunControllers = new Map<string, AbortController>()
+
+export function abortAgentRun(runId?: string): boolean {
+  if (runId) {
+    const ctrl = activeRunControllers.get(runId)
+    if (ctrl) {
+      ctrl.abort()
+      activeRunControllers.delete(runId)
+      return true
+    }
+    return false
+  }
+  let aborted = false
+  for (const [, ctrl] of activeRunControllers.entries()) {
+    ctrl.abort()
+    aborted = true
+  }
+  activeRunControllers.clear()
+  return aborted
+}
+
 export async function runAgentChat(
   credsStore: CredentialsStore,
   input: ChatTurnInput,
   onEvent?: (event: AgentStreamEvent) => void
 ): Promise<ChatTurnResult> {
   const runId = input.runId || `run-${Date.now()}`
+  const runController = new AbortController()
+  activeRunControllers.set(runId, runController)
   const startedAt = Date.now()
   const elapsedSec = () => Math.max(1, Math.round((Date.now() - startedAt) / 1000))
   const creds = credsStore.getAll()
 
   let targetRoot = input.projectPath
-  if (!targetRoot) {
+  if (!targetRoot || isProtectedSystemOrAppPath(targetRoot)) {
     const baseRoot = credsStore.ensureProjectsRoot()
     const slug = (input.projectName || 'FrictioneerGame_01').replace(/[^a-zA-Z0-9_-]+/g, '_')
     targetRoot = join(baseRoot, slug)
@@ -797,6 +919,10 @@ export async function runAgentChat(
 
   try {
     for (let turn = 0; turn < MAX_TURNS; turn++) {
+      if (runController.signal.aborted) {
+        finalText = 'Stopped by user.'
+        break
+      }
       const turnStart = Date.now()
       onEvent?.({ runId, type: 'status', statusText: '' })
 
@@ -825,7 +951,8 @@ export async function runAgentChat(
       let res = await fetch(url, {
         method: 'POST',
         headers,
-        body: JSON.stringify(bodyPayload)
+        body: JSON.stringify(bodyPayload),
+        signal: runController.signal
       })
 
       if (!res.ok && sendTools && (res.status === 400 || res.status === 422)) {
@@ -837,7 +964,8 @@ export async function runAgentChat(
           res = await fetch(url, {
             method: 'POST',
             headers,
-            body: JSON.stringify(bodyPayload)
+            body: JSON.stringify(bodyPayload),
+            signal: runController.signal
           })
         } else {
           return {
@@ -1079,6 +1207,20 @@ export async function runAgentChat(
       liveCall: true
     }
   } catch (err) {
+    if (runController.signal.aborted || (err as Error)?.name === 'AbortError') {
+      return {
+        content: 'Stopped by user.',
+        reasoning: allThoughts.length > 0 ? allThoughts.join('\n\n---\n\n') : undefined,
+        durationSec: elapsedSec(),
+        providerUsed: providerLabel,
+        modelUsed: actualModel,
+        projectPath: targetRoot,
+        writtenFiles,
+        steps,
+        usage: totalUsage,
+        liveCall: true
+      }
+    }
     return {
       content: `Network error calling ${providerLabel}: ${(err as Error).message}`,
       durationSec: elapsedSec(),
@@ -1091,5 +1233,7 @@ export async function runAgentChat(
       liveCall: false,
       error: (err as Error).message
     }
+  } finally {
+    activeRunControllers.delete(runId)
   }
 }

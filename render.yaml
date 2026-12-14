@@ -21,6 +21,12 @@ services:
         value: https://tinker.thinkingmachines.dev/services/tinker-prod/oai/api/v1
       - key: HOSTED_OPENROUTER_API_KEY
         sync: false
+      - key: RESEND_API_KEY
+        sync: false
+      - key: RESEND_FROM_EMAIL
+        value: Frictioneer <admin@houdry.live>
+      - key: RESEND_WAITLIST_EVENT
+        value: waitlist_joined
       - key: RATE_LIMIT_PER_MIN
         value: "40"
       - key: ALLOWED_ORIGINS

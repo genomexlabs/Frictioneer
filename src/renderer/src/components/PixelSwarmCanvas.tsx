@@ -151,8 +151,21 @@ function waterCurrentAngle(x: number, y: number, t: number): number {
   return (s1 * 0.7 + s2 * 0.5) * Math.PI
 }
 
-export const PixelSwarmCanvas: React.FC = () => {
+interface PixelSwarmCanvasProps {
+  exiting?: boolean
+  onExitComplete?: () => void
+}
+
+export const PixelSwarmCanvas: React.FC<PixelSwarmCanvasProps> = ({
+  exiting = false,
+  onExitComplete
+}) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
+  const exitingRef = useRef(exiting)
+  const onExitCompleteRef = useRef(onExitComplete)
+
+  exitingRef.current = exiting
+  onExitCompleteRef.current = onExitComplete
 
   useEffect(() => {
     const canvas = canvasRef.current
@@ -161,7 +174,10 @@ export const PixelSwarmCanvas: React.FC = () => {
     if (!ctx) return
 
     const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches
-    if (reduced) return
+    if (reduced) {
+      if (exitingRef.current) onExitCompleteRef.current?.()
+      return
+    }
 
     let width = 0
     let height = 0
@@ -237,19 +253,26 @@ export const PixelSwarmCanvas: React.FC = () => {
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
       ctx.clearRect(0, 0, width, height)
 
+      const isExiting = exitingRef.current
+
       // 1) Ambient floating underwater specks
       for (let i = 0; i < ambient.length; i++) {
         const a = ambient[i]
-        a.x += Math.cos(t * 1.4 + a.phase) * 0.14
-        a.y -= 0.07 + Math.sin(t * 1.1 + a.phase) * 0.04
-        if (a.y < -6) {
-          a.y = height + 6
-          a.x = Math.random() * width
+        if (isExiting) {
+          a.y -= 2.4 + (i % 4) * 0.5
+        } else {
+          a.x += Math.cos(t * 1.4 + a.phase) * 0.14
+          a.y -= 0.07 + Math.sin(t * 1.1 + a.phase) * 0.04
+          if (a.y < -6) {
+            a.y = height + 6
+            a.x = Math.random() * width
+          }
+          if (a.x < -6) a.x = width + 6
+          if (a.x > width + 6) a.x = -6
         }
-        if (a.x < -6) a.x = width + 6
-        if (a.x > width + 6) a.x = -6
 
-        const alpha = 0.1 + 0.08 * Math.sin(t * 2.2 + a.phase)
+        if (a.y < -8) continue
+        const alpha = (0.1 + 0.08 * Math.sin(t * 2.2 + a.phase)) * (isExiting ? 0.65 : 1)
         ctx.fillStyle =
           i % 2 === 0
             ? `rgba(${accentRgb}, ${alpha.toFixed(3)})`
@@ -257,9 +280,43 @@ export const PixelSwarmCanvas: React.FC = () => {
         ctx.fillRect(a.x, a.y, a.size, a.size)
       }
 
-      // 2) Update schooling + water-current swimming physics for all fish
+      // 2) Update schooling + water-current swimming physics (or upward exit sweep!)
+      let remainingOnScreen = 0
+
       for (let i = 0; i < fishes.length; i++) {
         const f = fishes[i]
+
+        if (isExiting) {
+          // Turn smoothly upward and swim swiftly out the top of the screen
+          f.vx *= 0.94
+          f.vy = Math.max(-7.6 - f.scale * 2.2, f.vy - (0.16 + f.scale * 0.09))
+          f.x += f.vx
+          f.y += f.vy
+
+          const targetAngle = Math.atan2(f.vy, f.vx)
+          let diff = targetAngle - f.angle
+          while (diff > Math.PI) diff -= Math.PI * 2
+          while (diff < -Math.PI) diff += Math.PI * 2
+          f.angle += diff * 0.16
+          f.swimPhase += f.swimFreq * 1.9
+
+          if (f.y > -75) {
+            remainingOnScreen++
+            if ((frame + i * 3) % 8 === 0 && bubbles.length < 110) {
+              bubbles.push({
+                x: f.x + (Math.random() - 0.5) * 6,
+                y: f.y + 24 * f.scale,
+                vx: (Math.random() - 0.5) * 0.35,
+                vy: -0.6 - Math.random() * 0.6,
+                life: 0,
+                maxLife: 40 + Math.random() * 25,
+                size: 1.5 + Math.random() * 1.0,
+                accent: f.accent
+              })
+            }
+          }
+          continue
+        }
 
         // Gentle underwater current steering
         const cur = waterCurrentAngle(f.x, f.y, t + f.school * 1.2)
@@ -407,6 +464,11 @@ export const PixelSwarmCanvas: React.FC = () => {
         }
       }
 
+      if (isExiting && remainingOnScreen === 0 && bubbles.length === 0) {
+        onExitCompleteRef.current?.()
+        return
+      }
+
       raf = requestAnimationFrame(tick)
     }
 
@@ -425,7 +487,7 @@ export const PixelSwarmCanvas: React.FC = () => {
     <canvas
       ref={canvasRef}
       aria-hidden="true"
-      className="pointer-events-none absolute inset-0 w-full h-full z-0"
+      className={`pointer-events-none absolute inset-0 w-full h-full ${exiting ? 'z-[25]' : 'z-[5]'}`}
     />
   )
 }

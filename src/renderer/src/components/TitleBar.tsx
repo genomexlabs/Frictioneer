@@ -12,7 +12,6 @@ import {
   Compass,
   SquarePen,
   Monitor,
-  ArrowUpCircle,
   Settings
 } from 'lucide-react'
 import { useStudioStore } from '../store/useStudioStore'
@@ -27,9 +26,7 @@ export const TitleBar: React.FC = () => {
     activeTopTabId,
     setActiveTopTab,
     openNewThreadTab,
-    closeTopTab,
-    unityConnected,
-    setSettingsOpen
+    closeTopTab
   } = useStudioStore()
 
   const [isMaximized, setIsMaximized] = useState(false)
@@ -132,20 +129,8 @@ export const TitleBar: React.FC = () => {
         </button>
       </div>
 
-      {/* Right Engine Bridge pill + native Windows window controls */}
+      {/* Native Windows window controls */}
       <div className="flex items-center gap-1 pr-1.5 app-no-drag shrink-0">
-        <button
-          onClick={() => setSettingsOpen(true)}
-          className="mr-2 h-[24px] px-2.5 rounded-full flex items-center gap-1.5 text-[11.5px] font-medium transition-colors"
-          style={{
-            color: unityConnected ? '#86A5FF' : '#9898A2',
-            backgroundColor: unityConnected ? 'rgba(var(--accent-rgb), 0.13)' : 'rgba(255,255,255,0.05)'
-          }}
-        >
-          <ArrowUpCircle className="w-3.5 h-3.5" style={{ color: 'var(--accent)' }} />
-          <span>{unityConnected ? 'Unity 6 Bridge' : 'Connect Unity'}</span>
-        </button>
-
         <button
           onClick={() => window.Frictioneer?.window.minimize()}
           className="w-9 h-8 rounded flex items-center justify-center text-[#8B8B96] hover:text-white hover:bg-white/[0.07] transition-colors"

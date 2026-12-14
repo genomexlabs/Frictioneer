@@ -6,6 +6,7 @@ import {
   ChevronDown,
   Mic,
   ArrowUp,
+  Square,
   Folder,
   Monitor,
   Image as ImageIcon,
@@ -42,6 +43,8 @@ export const Composer: React.FC<ComposerProps> = ({
     reasoningLevel,
     heavyPhysicsMode,
     sendMessage,
+    stopActiveRun,
+    isSending,
     setSettingsOpen,
     threads,
     activeThreadId
@@ -65,7 +68,20 @@ export const Composer: React.FC<ComposerProps> = ({
     setIsMultiline(el.scrollHeight > 32 || text.includes('\n'))
   }, [text, compact])
 
+  // Ctrl+. keyboard shortcut to stop active agent run
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key === '.' && isSending) {
+        e.preventDefault()
+        stopActiveRun()
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [isSending, stopActiveRun])
+
   const handleSubmit = () => {
+    if (isSending) return
     if (!text.trim() && !attachedImage) return
     const finalPrompt = attachedImage
       ? `[Reference Image for Image-to-3D: ${attachedImage}] ${text.trim()}`
@@ -151,20 +167,32 @@ export const Composer: React.FC<ComposerProps> = ({
                 >
                   <Plus className="w-4 h-4" />
                 </button>
-                <button
-                  title="Voice input"
-                  className="w-7 h-7 rounded-md flex items-center justify-center text-[#8B8B96] hover:text-white hover:bg-white/[0.07] transition-colors"
-                >
-                  <Mic className="w-3.5 h-3.5" />
-                </button>
-                <button
-                  onClick={handleSubmit}
-                  title="Send (Enter)"
-                  className="w-[28px] h-[28px] rounded-[7px] flex items-center justify-center text-white transition-all active:scale-95"
-                  style={{ backgroundColor: 'var(--accent)' }}
-                >
-                  <ArrowUp className="w-4 h-4 stroke-[2.2]" />
-                </button>
+                {isSending ? (
+                  <button
+                    onClick={stopActiveRun}
+                    title="Stop generation (Ctrl+.)"
+                    className="w-[28px] h-[28px] rounded-[7px] flex items-center justify-center bg-[#2A2B32] hover:bg-[#3A3B44] text-white border border-white/[0.12] transition-all active:scale-95"
+                  >
+                    <Square className="w-3 h-3 fill-current" />
+                  </button>
+                ) : (
+                  <>
+                    <button
+                      title="Voice input"
+                      className="w-7 h-7 rounded-md flex items-center justify-center text-[#8B8B96] hover:text-white hover:bg-white/[0.07] transition-colors"
+                    >
+                      <Mic className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      onClick={handleSubmit}
+                      title="Send (Enter)"
+                      className="w-[28px] h-[28px] rounded-[7px] flex items-center justify-center text-white transition-all active:scale-95"
+                      style={{ backgroundColor: 'var(--accent)' }}
+                    >
+                      <ArrowUp className="w-4 h-4 stroke-[2.2]" />
+                    </button>
+                  </>
+                )}
               </div>
             </div>
           ) : (
@@ -192,18 +220,28 @@ export const Composer: React.FC<ComposerProps> = ({
               >
                 <Plus className="w-4 h-4" />
               </button>
-              <button
-                onClick={handleSubmit}
-                title={hasContent ? 'Send (Enter)' : 'Voice input'}
-                className="w-[28px] h-[28px] rounded-[7px] flex items-center justify-center text-white transition-all active:scale-95 shrink-0"
-                style={{ backgroundColor: 'var(--accent)' }}
-              >
-                {hasContent ? (
-                  <ArrowUp className="w-4 h-4 stroke-[2.2]" />
-                ) : (
-                  <Mic className="w-3.5 h-3.5" />
-                )}
-              </button>
+              {isSending ? (
+                <button
+                  onClick={stopActiveRun}
+                  title="Stop generation (Ctrl+.)"
+                  className="w-[28px] h-[28px] rounded-[7px] flex items-center justify-center bg-[#2A2B32] hover:bg-[#3A3B44] text-white border border-white/[0.12] transition-all active:scale-95 shrink-0"
+                >
+                  <Square className="w-3 h-3 fill-current" />
+                </button>
+              ) : (
+                <button
+                  onClick={handleSubmit}
+                  title={hasContent ? 'Send (Enter)' : 'Voice input'}
+                  className="w-[28px] h-[28px] rounded-[7px] flex items-center justify-center text-white transition-all active:scale-95 shrink-0"
+                  style={{ backgroundColor: 'var(--accent)' }}
+                >
+                  {hasContent ? (
+                    <ArrowUp className="w-4 h-4 stroke-[2.2]" />
+                  ) : (
+                    <Mic className="w-3.5 h-3.5" />
+                  )}
+                </button>
+              )}
             </div>
           )}
         </div>
@@ -240,7 +278,7 @@ export const Composer: React.FC<ComposerProps> = ({
               </AnimatePresence>
             </div>
 
-            {/* Subtle bar meter */}
+            {/* Usage meter commented out for unlimited early access
             <div className="hidden sm:flex items-center gap-1.5 text-[11px] text-[#767684]">
               <span className="inline-flex items-end gap-[2px] h-2.5">
                 {[1, 1, 1, 1, 1, 0.35, 0.35].map((op, i) => (
@@ -253,6 +291,7 @@ export const Composer: React.FC<ComposerProps> = ({
               </span>
               <span>92% left</span>
             </div>
+            */}
 
             {/* Project / Engine Pill */}
             <button
@@ -406,18 +445,28 @@ export const Composer: React.FC<ComposerProps> = ({
             </div>
           </div>
 
-          <button
-            onClick={handleSubmit}
-            title={text.trim() ? 'Send (Enter)' : 'Voice command'}
-            className="w-[30px] h-[30px] rounded-[8px] flex items-center justify-center text-white transition-all active:scale-95"
-            style={{ backgroundColor: 'var(--accent)' }}
-          >
-            {text.trim() || attachedImage ? (
-              <ArrowUp className="w-4 h-4 stroke-[2.2]" />
-            ) : (
-              <Mic className="w-3.5 h-3.5" />
-            )}
-          </button>
+          {isSending ? (
+            <button
+              onClick={stopActiveRun}
+              title="Stop generation (Ctrl+.)"
+              className="w-[30px] h-[30px] rounded-[8px] flex items-center justify-center bg-[#2A2B32] hover:bg-[#3A3B44] text-white border border-white/[0.12] transition-all active:scale-95"
+            >
+              <Square className="w-3 h-3 fill-current" />
+            </button>
+          ) : (
+            <button
+              onClick={handleSubmit}
+              title={text.trim() ? 'Send (Enter)' : 'Voice command'}
+              className="w-[30px] h-[30px] rounded-[8px] flex items-center justify-center text-white transition-all active:scale-95"
+              style={{ backgroundColor: 'var(--accent)' }}
+            >
+              {text.trim() || attachedImage ? (
+                <ArrowUp className="w-4 h-4 stroke-[2.2]" />
+              ) : (
+                <Mic className="w-3.5 h-3.5" />
+              )}
+            </button>
+          )}
         </div>
       </div>
     </div>

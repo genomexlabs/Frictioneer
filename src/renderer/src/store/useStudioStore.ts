@@ -13,6 +13,7 @@ export type SubTabKind = 'main' | 'side' | 'viewport' | 'assets' | 'code'
 export type SettingsSection =
   | 'general'
   | 'appearance'
+  | 'archived'
   | 'models'
   | 'projects'
   | 'mcp'
@@ -175,6 +176,7 @@ interface StudioState {
   terminalLines: TerminalLine[]
   activeTasks: ActiveTaskItem[]
   isSending: boolean
+  activeRunId: string | null
 
   // Captains & Threads
   captains: Captain[]
@@ -230,6 +232,7 @@ interface StudioState {
   renameThread: (threadId: string, title: string) => void
   forkThread: (threadId: string) => void
   archiveThread: (threadId: string) => void
+  unarchiveThread: (threadId: string) => void
   deleteThread: (threadId: string) => void
   setActiveSubTab: (sub: SubTabKind) => void
   toggleRightPane: () => void
@@ -273,9 +276,8 @@ interface StudioState {
   addCaptain: (captain: Omit<Captain, 'id'>) => void
 
   sendMessage: (prompt: string, isSideThread?: boolean) => void
+  stopActiveRun: () => void
 }
-
-const initialThreadId = 'thread-cyberpunk-bridge'
 
 const CASUAL_ONLY_RE = /^(hi|hey|hello|yo|sup|hola|gm|good morning|good evening|test|testing)[\s!?.]*$/i
 
@@ -326,10 +328,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
 
   sidebarOpen: true,
   sidebarWidth: 238,
-  topTabs: [
-    { id: 'tab-conv-1', kind: 'conversation', title: 'Destructible Bridge Sim', threadId: initialThreadId },
-    { id: 'tab-new', kind: 'new-thread', title: 'New thread' }
-  ],
+  topTabs: [{ id: 'tab-new', kind: 'new-thread', title: 'New thread' }],
   activeTopTabId: 'tab-new',
   activeSubTab: 'main',
   rightPaneOpen: false,
@@ -351,11 +350,12 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     },
     {
       type: 'stdout',
-      text: 'Tip: Open Settings (bottom-left sliders) to paste your Tinker or OpenRouter API key.\n'
+      text: 'Frictioneer Cloud Backend connected · Ready for Unity 6 & heavy physics builds.\n'
     }
   ],
   activeTasks: [],
   isSending: false,
+  activeRunId: null,
 
   captains: [
     {
@@ -376,61 +376,8 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     }
   ],
 
-  threads: [
-    {
-      id: initialThreadId,
-      title: 'Destructible Bridge Sim',
-      updatedAgo: '6m',
-      projectTag: 'CyberBridge',
-      engineTag: 'Unity 6',
-      captainId: 'cap-director',
-      messages: [
-        {
-          id: 'm1',
-          role: 'user',
-          content:
-            'Build a destructible concrete bridge with Voronoi fracturing, CoACD convex colliders on the hero pillars, and an ArticulationBody armored rover that collapses the center span on high-speed impact.',
-          timestamp: '21:54'
-        },
-        {
-          id: 'm2',
-          role: 'assistant',
-          captainBadge: 'Game Director · 3 threads dispatched',
-          content:
-            'I dispatched **3 specialist threads** to build the scene with production heavy physics (no primitive box colliders):\n\n1. **3D Asset & CoACD Thread** generated `ReinforcedPillar_04.glb` via Tripo3D, ran `glTF-Transform` KTX2 compression, and decomposed it into **14 convex hulls** via CoACD.\n2. **Heavy Physics Thread** installed `Libre Fracture 2.0`, wired a Voronoi connectivity graph (`breakImpulse = 18.5N`, 140-chunk pool), and rigged the 6-wheel rover with `PhysX 5 ArticulationBody` suspension.\n3. **Play Mode QA Thread** ran a 6-second headless collision test—zero NaN explosions, stable 60.0 FPS. You can test the live fracture impulse in the **Live Viewport** on the right.',
-          timestamp: '21:55',
-          toolCalls: [
-            {
-              id: 'tc1',
-              server: 'Tripo3D + CoACD',
-              tool: 'generate_mesh_and_convex_hulls',
-              status: 'done',
-              detail: 'ReinforcedPillar_04.glb · 12.4k tris → 14 convex hulls',
-              durationMs: 1840
-            },
-            {
-              id: 'tc2',
-              server: 'Unity-MCP (RQL)',
-              tool: 'attach_libre_fracture_graph',
-              status: 'done',
-              detail: 'Applied Voronoi graph (48 chunks, stress=18.5N) to Bridge_Span_Center',
-              durationMs: 420
-            },
-            {
-              id: 'tc3',
-              server: 'Unity-MCP (Runtime)',
-              tool: 'playmode_telemetry_verify',
-              status: 'done',
-              detail: '60.0 FPS · 0 Console Errors · Roslyn AST Clean',
-              durationMs: 910
-            }
-          ]
-        }
-      ],
-      sideMessages: []
-    }
-  ],
-  activeThreadId: initialThreadId,
+  threads: [],
+  activeThreadId: null,
 
   selectedModelId: 'tinker-inkling-2-small',
   reasoningLevel: 'Medium',
@@ -554,6 +501,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     const labelMap: Record<SettingsSection, string> = {
       general: 'General',
       appearance: 'Appearance',
+      archived: 'Archived chats',
       models: 'Models',
       projects: 'Projects & setup',
       mcp: 'MCP & plugins',
@@ -587,6 +535,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     const labelMap: Record<SettingsSection, string> = {
       general: 'General',
       appearance: 'Appearance',
+      archived: 'Archived chats',
       models: 'Models',
       projects: 'Projects & setup',
       mcp: 'MCP & plugins',
@@ -713,6 +662,19 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     if (uid && updated) {
       saveThreadToFirestore(uid, updated).catch((err) =>
         console.warn('[Firestore] archiveThread sync failed:', err)
+      )
+    }
+  },
+
+  unarchiveThread: (threadId) => {
+    set((s) => ({
+      threads: s.threads.map((t) => (t.id === threadId ? { ...t, archived: false } : t))
+    }))
+    const uid = get().authUser?.uid
+    const updated = get().threads.find((t) => t.id === threadId)
+    if (uid && updated) {
+      saveThreadToFirestore(uid, updated).catch((err) =>
+        console.warn('[Firestore] unarchiveThread sync failed:', err)
       )
     }
   },
@@ -955,6 +917,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
 
     const startTime = Date.now()
     const runId = `run-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`
+    set({ activeRunId: runId })
 
     // Subscribe to live interleaved agent steps (think -> tool -> write -> verify)
     const unsubAgentEvents = window.Frictioneer?.agent.onEvent?.((ev) => {
@@ -1098,6 +1061,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
           const remainingTasks = s.activeTasks.filter((tk) => tk.id !== taskId)
           return {
             isSending: remainingTasks.length > 0,
+            activeRunId: remainingTasks.length > 0 ? s.activeRunId : null,
             activeTasks: remainingTasks,
             viewportActive: hasViewportWork ? true : s.viewportActive,
             terminalActive: hasTerminalWork ? true : s.terminalActive,
@@ -1135,6 +1099,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
           const remainingTasks = s.activeTasks.filter((tk) => tk.id !== taskId)
           return {
             isSending: remainingTasks.length > 0,
+            activeRunId: remainingTasks.length > 0 ? s.activeRunId : null,
             activeTasks: remainingTasks,
             threads: s.threads.map((t) => {
               if (t.id !== targetThreadId) return t
@@ -1156,5 +1121,29 @@ export const useStudioStore = create<StudioState>((set, get) => ({
           }
         })
       })
+  },
+
+  stopActiveRun: () => {
+    const runId = get().activeRunId
+    window.Frictioneer?.agent.abort(runId ?? undefined).catch(() => {})
+    set((s) => ({
+      isSending: false,
+      activeRunId: null,
+      activeTasks: [],
+      agentHudAction: 'Stopped by user',
+      threads: s.threads.map((t) => ({
+        ...t,
+        messages: t.messages.map((m) =>
+          m.isPending
+            ? { ...m, isPending: false, liveStatus: undefined, content: m.content || 'Stopped by user.' }
+            : m
+        ),
+        sideMessages: t.sideMessages.map((m) =>
+          m.isPending
+            ? { ...m, isPending: false, liveStatus: undefined, content: m.content || 'Stopped by user.' }
+            : m
+        )
+      }))
+    }))
   }
 }))

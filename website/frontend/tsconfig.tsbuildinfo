@@ -1,1 +1,1 @@
-{"root":["./src/app.tsx","./src/main.tsx","./src/vite-env.d.ts","./src/components/waitlistmodal.tsx","./src/components/ui/halftone-wordmark-footer.tsx","./src/lib/waitlistcounter.ts"],"version":"5.9.3"}
+{"root":["./src/app.tsx","./src/main.tsx","./src/vite-env.d.ts","./src/components/waitlistmodal.tsx","./src/components/ui/halftone-wordmark-footer.tsx","./src/lib/waitlistcounter.ts","./src/lib/waitlistqueue.ts"],"version":"5.9.3"}

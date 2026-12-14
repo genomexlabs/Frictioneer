@@ -3,6 +3,7 @@ import express from 'express'
 import cors from 'cors'
 import helmet from 'helmet'
 import admin from 'firebase-admin'
+import { Resend } from 'resend'
 import {
   getAdminDb,
   isFirebaseAdminReady,
@@ -102,8 +103,126 @@ app.get('/health', (_req, res) => {
     uptimeSec: Math.round(process.uptime()),
     firebaseAdminReady: isFirebaseAdminReady(),
     hostedTinker: Boolean((process.env.HOSTED_TINKER_API_KEY || '').trim()),
-    hostedOpenRouter: Boolean((process.env.HOSTED_OPENROUTER_API_KEY || '').trim())
+    hostedOpenRouter: Boolean((process.env.HOSTED_OPENROUTER_API_KEY || '').trim()),
+    resendReady: Boolean((process.env.RESEND_API_KEY || '').trim())
   })
+})
+
+/**
+ * POST /api/v1/waitlist/confirm
+ * Sends an automated confirmation email (and optional Resend Event) when someone joins the waitlist.
+ * Keeps RESEND_API_KEY 100% server-side on Render.
+ */
+const waitlistIpWindows = new Map<string, number[]>()
+
+function checkWaitlistIpLimit(ip: string): boolean {
+  const now = Date.now()
+  const cutoff = now - 60_000
+  const hits = (waitlistIpWindows.get(ip) || []).filter((ts) => ts > cutoff)
+  if (hits.length >= 6) {
+    waitlistIpWindows.set(ip, hits)
+    return false
+  }
+  hits.push(now)
+  waitlistIpWindows.set(ip, hits)
+  return true
+}
+
+app.post('/api/v1/waitlist/confirm', async (req, res) => {
+  const ip = req.ip || req.socket.remoteAddress || 'unknown'
+  if (!checkWaitlistIpLimit(ip)) {
+    res.status(429).json({ error: 'Too many waitlist requests. Please try again shortly.' })
+    return
+  }
+
+  const email = String(req.body?.email || '').trim().toLowerCase()
+  const passNumber = String(req.body?.passNumber || '#1').trim()
+  const role = String(req.body?.role || 'Game Builder').trim()
+  const track = String(req.body?.track || 'Unity 6 Physics').trim()
+
+  if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    res.status(400).json({ error: 'Valid email is required.' })
+    return
+  }
+
+  const apiKey = (process.env.RESEND_API_KEY || '').trim()
+  if (!apiKey) {
+    res.status(503).json({ error: 'RESEND_API_KEY is not configured on the server yet.' })
+    return
+  }
+
+  try {
+    const resend = new Resend(apiKey)
+    const from = (process.env.RESEND_FROM_EMAIL || 'Frictioneer <admin@houdry.live>').trim()
+    const eventName = (process.env.RESEND_WAITLIST_EVENT || 'waitlist_joined').trim()
+
+    // 1) Trigger Resend Event (for Resend Automations if enabled on the account)
+    let eventTriggered = false
+    const resendWithEvents = resend as unknown as {
+      events?: {
+        send: (payload: {
+          event: string
+          email: string
+          payload?: Record<string, unknown>
+        }) => Promise<{ data?: unknown; error?: unknown }>
+      }
+    }
+    if (resendWithEvents.events?.send && eventName) {
+      try {
+        const evRes = await resendWithEvents.events.send({
+          event: eventName,
+          email,
+          payload: { passNumber, role, track }
+        })
+        if (!evRes?.error) eventTriggered = true
+      } catch (evErr) {
+        console.warn('[Resend Event] skipped:', evErr)
+      }
+    }
+
+    // 2) Send direct confirmation email to the user
+    const { data, error } = await resend.emails.send({
+      from,
+      to: [email],
+      subject: `You're on the Frictioneer Waitlist — Pass ${passNumber}`,
+      html: `
+        <div style="background:#0A0A0B;color:#F2F2F5;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;padding:40px 24px;">
+          <div style="max-width:520px;margin:0 auto;background:#141416;border:1px solid rgba(255,255,255,0.1);border-radius:14px;padding:32px;">
+            <div style="font-size:12px;letter-spacing:0.12em;text-transform:uppercase;color:#5EEAD4;font-weight:700;">
+              FRICTIONEER · WAVE 01 PRIVATE BETA
+            </div>
+            <h1 style="margin:14px 0 10px;font-size:26px;line-height:1.2;color:#FFFFFF;">
+              You're officially on the list.
+            </h1>
+            <p style="margin:0 0 22px;font-size:15px;line-height:1.6;color:#A1A1AA;">
+              We reserved <strong style="color:#FFFFFF;">Pass ${passNumber}</strong> for
+              <strong style="color:#FFFFFF;">${email}</strong>. You'll receive your private desktop
+              download link as soon as your wave opens.
+            </p>
+            <div style="background:#0D0E10;border:1px solid rgba(255,255,255,0.08);border-radius:10px;padding:16px;font-family:monospace;font-size:13px;color:#D4D4DC;">
+              <div>PASS ID: <span style="color:#5EEAD4;">${passNumber}</span></div>
+              <div style="margin-top:6px;">TRACK: ${track}</div>
+              <div style="margin-top:6px;">STATUS: RESERVED</div>
+            </div>
+            <p style="margin:24px 0 0;font-size:12px;color:#71717A;">
+              No spam. Just one email when your Frictioneer Wave 01 build is ready.
+            </p>
+          </div>
+        </div>
+      `
+    })
+
+    if (error) {
+      console.error('[Resend Email] error:', error)
+      res.status(502).json({ error: error.message || 'Resend email failed', eventTriggered })
+      return
+    }
+
+    res.json({ ok: true, id: data?.id || null, eventTriggered, passNumber })
+  } catch (err) {
+    console.error('[Resend] unexpected error:', err)
+    res.status(500).json({ error: 'Failed to send confirmation email.' })
+  }
 })
 
 /**

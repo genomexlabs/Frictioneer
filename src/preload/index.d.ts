@@ -97,6 +97,7 @@ export interface FrictioneerAPI {
       liveCall: boolean
       error?: string
     }>
+    abort: (runId?: string) => Promise<boolean>
     onEvent: (
       cb: (event: {
         runId: string
