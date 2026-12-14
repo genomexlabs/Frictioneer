@@ -4,7 +4,7 @@ services:
     runtime: node
     plan: free
     rootDir: backend
-    buildCommand: npm install && npm run build
+    buildCommand: npm install --include=dev && npm run build
     startCommand: npm start
     healthCheckPath: /health
     autoDeploy: true
@@ -13,13 +13,15 @@ services:
         value: production
       - key: PORT
         value: "10000"
-      - key: CREDENTIAL_MASTER_KEY
-        sync: false
       - key: FIREBASE_SERVICE_ACCOUNT_JSON
         sync: false
       - key: HOSTED_TINKER_API_KEY
         sync: false
+      - key: HOSTED_TINKER_BASE_URL
+        value: https://tinker.thinkingmachines.dev/services/tinker-prod/oai/api/v1
       - key: HOSTED_OPENROUTER_API_KEY
         sync: false
+      - key: RATE_LIMIT_PER_MIN
+        value: "40"
       - key: ALLOWED_ORIGINS
         value: "*"

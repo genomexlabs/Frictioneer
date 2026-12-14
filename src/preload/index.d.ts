@@ -54,6 +54,8 @@ export interface FrictioneerAPI {
       projectPath: string | null
       projectName: string | null
       messages: Array<{ role: 'user' | 'assistant'; content: string }>
+      backendUrl?: string | null
+      firebaseIdToken?: string | null
     }) => Promise<{
       content: string
       reasoning?: string

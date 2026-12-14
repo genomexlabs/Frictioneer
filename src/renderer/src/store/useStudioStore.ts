@@ -6,6 +6,7 @@ import {
   loadUserThreadsFromFirestore,
   saveThreadToFirestore
 } from '../lib/firebase'
+import { getBackendUrl, getFreshFirebaseIdToken } from '../lib/backendClient'
 
 export type TopTabKind = 'new-thread' | 'conversation' | 'explore' | 'settings'
 export type SubTabKind = 'main' | 'side' | 'viewport' | 'assets' | 'code'
@@ -13,7 +14,6 @@ export type SettingsSection =
   | 'general'
   | 'appearance'
   | 'models'
-  | 'api'
   | 'projects'
   | 'mcp'
   | 'integrations'
@@ -447,7 +447,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
   setupDismissed: false,
   setupSteps: [
     { id: 'step-unity', label: 'Connect Unity MCP Engine', completed: true },
-    { id: 'step-3d', label: 'Add Image-to-3D API Key', completed: false },
+    { id: 'step-3d', label: 'Explore Asset Studio & 3D Gen', completed: false },
     { id: 'step-viewport', label: 'Enable Live Viewport Stream', completed: false },
     { id: 'step-physics', label: 'Install Heavy Physics Pack', completed: false }
   ],
@@ -495,7 +495,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
   agentHudAction: 'Physics Thread • Bridge_Span_Center ready (14 CoACD hulls)',
 
   settingsOpen: false,
-  settingsSection: 'api',
+  settingsSection: 'general',
   captainModalOpen: false,
   composerJustDropped: false,
   clearComposerDrop: () => set({ composerJustDropped: false }),
@@ -555,7 +555,6 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       general: 'General',
       appearance: 'Appearance',
       models: 'Models',
-      api: 'API & Credentials',
       projects: 'Projects & setup',
       mcp: 'MCP & plugins',
       integrations: 'Integrations',
@@ -589,7 +588,6 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       general: 'General',
       appearance: 'Appearance',
       models: 'Models',
-      api: 'API & Credentials',
       projects: 'Projects & setup',
       mcp: 'MCP & plugins',
       integrations: 'Integrations',
@@ -829,7 +827,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
 
   setSettingsOpen: (open) => {
     if (open) {
-      get().openSettingsTab('api')
+      get().openSettingsTab('general')
     } else {
       set({ settingsOpen: false })
     }
@@ -997,18 +995,22 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       }))
     })
 
-    const chatPromise = window.Frictioneer?.agent.chat({
-      runId,
-      provider: modelObj.provider,
-      modelId: modelObj.apiModelId,
-      reasoningLevel: state.reasoningLevel,
-      heavyPhysicsMode: state.heavyPhysicsMode,
-      projectPath: state.activeProject?.path ?? null,
-      projectName: state.activeProject?.name ?? activeThreadTitle,
-      messages: apiMessages
-    })
+    const chatPromise = getFreshFirebaseIdToken().then((firebaseIdToken) =>
+      window.Frictioneer?.agent.chat({
+        runId,
+        provider: modelObj.provider,
+        modelId: modelObj.apiModelId,
+        reasoningLevel: state.reasoningLevel,
+        heavyPhysicsMode: state.heavyPhysicsMode,
+        projectPath: state.activeProject?.path ?? null,
+        projectName: state.activeProject?.name ?? activeThreadTitle,
+        messages: apiMessages,
+        backendUrl: getBackendUrl(),
+        firebaseIdToken
+      })
+    )
 
-    if (!chatPromise) {
+    if (!window.Frictioneer?.agent) {
       unsubAgentEvents?.()
       set({ isSending: false })
       return
@@ -1016,6 +1018,11 @@ export const useStudioStore = create<StudioState>((set, get) => ({
 
     chatPromise
       .then((res) => {
+        if (!res) {
+          unsubAgentEvents?.()
+          set({ isSending: false })
+          return
+        }
         unsubAgentEvents?.()
         const elapsed = Date.now() - startTime
         const toolCalls: AgentToolCall[] = []
@@ -1097,7 +1104,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
             fractureTriggered: mentionsFracture ? true : s.fractureTriggered,
             agentHudAction: res.liveCall
               ? `${res.providerUsed} • Ready (${res.writtenFiles.length} files written)`
-              : 'Open Settings to add Tinker / OpenRouter key',
+              : 'Frictioneer Cloud Backend standby',
             threads: s.threads.map((t) => {
               if (t.id !== targetThreadId) return t
               const replace = (arr: ChatMessage[]) =>

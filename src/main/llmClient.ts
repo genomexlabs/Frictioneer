@@ -14,6 +14,8 @@ export interface ChatTurnInput {
   projectPath: string | null
   projectName: string | null
   messages: Array<{ role: 'user' | 'assistant'; content: string }>
+  backendUrl?: string | null
+  firebaseIdToken?: string | null
 }
 
 export interface WrittenFileInfo {
@@ -706,23 +708,34 @@ export async function runAgentChat(
   let actualModel = input.modelId
   let providerLabel: string = input.provider
   let sendTools = true
+  let useCloudBackend = false
+  let backendProvider: 'Tinker' | 'OpenRouter' = input.provider === 'Tinker' ? 'Tinker' : 'OpenRouter'
 
-  if (input.provider === 'Tinker') {
-    if (!creds.tinkerApiKey) {
-      return {
-        content: 'Thinking Machines Lab (Tinker) API key is not configured. Open Settings -> API & Credentials and save your Tinker API key.',
-        durationSec: elapsedSec(),
-        providerUsed: 'Tinker',
-        modelUsed: input.modelId,
-        projectPath: targetRoot,
-        writtenFiles: [],
-        steps: [],
-        usage: totalUsage,
-        liveCall: false,
-        error: 'Missing Tinker API key'
-      }
+  const resolvedBackendUrl = (
+    input.backendUrl ||
+    process.env.FRICTIONEER_BACKEND_URL ||
+    ''
+  )
+    .trim()
+    .replace(/\/+$/, '')
+
+  if (input.provider === 'Local') {
+    url = 'http://127.0.0.1:11434/v1/chat/completions'
+    providerLabel = 'Ollama Local'
+  } else if (resolvedBackendUrl && input.firebaseIdToken) {
+    // Production SaaS path: route through Frictioneer's Render backend using Firebase ID token
+    useCloudBackend = true
+    url = `${resolvedBackendUrl}/api/v1/llm/chat`
+    headers = {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${input.firebaseIdToken}`
     }
-    const base = (creds.tinkerBaseUrl || 'https://tinker.thinkingmachines.dev/services/tinker-prod/oai/api/v1').replace(/\/+$/, '')
+    providerLabel = input.provider === 'Tinker' ? 'Thinking Machines Lab (Tinker)' : 'OpenRouter'
+  } else if (input.provider === 'Tinker' && creds.tinkerApiKey) {
+    // Local dev fallback if backend URL is not configured yet
+    const base = (
+      creds.tinkerBaseUrl || 'https://tinker.thinkingmachines.dev/services/tinker-prod/oai/api/v1'
+    ).replace(/\/+$/, '')
     url = `${base}/chat/completions`
     headers = {
       'Content-Type': 'application/json',
@@ -730,43 +743,39 @@ export async function runAgentChat(
       'X-Api-Key': creds.tinkerApiKey
     }
     providerLabel = 'Thinking Machines Lab (Tinker)'
-  } else if (input.provider === 'Local') {
-    url = 'http://127.0.0.1:11434/v1/chat/completions'
-    providerLabel = 'Ollama Local'
+  } else if (creds.openRouterApiKey) {
+    url = 'https://openrouter.ai/api/v1/chat/completions'
+    headers = {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${creds.openRouterApiKey}`,
+      'HTTP-Referer': 'https://frictioneer.app',
+      'X-Title': 'Frictioneer Game Studio IDE'
+    }
+    providerLabel = 'OpenRouter'
+  } else if (creds.tinkerApiKey) {
+    const base = (
+      creds.tinkerBaseUrl || 'https://tinker.thinkingmachines.dev/services/tinker-prod/oai/api/v1'
+    ).replace(/\/+$/, '')
+    url = `${base}/chat/completions`
+    headers = {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${creds.tinkerApiKey}`,
+      'X-Api-Key': creds.tinkerApiKey
+    }
+    actualModel = 'thinkingmachines/Inkling-2-Small'
+    providerLabel = 'Thinking Machines Lab (Tinker)'
   } else {
-    const useTinkerFallback = !creds.openRouterApiKey && Boolean(creds.tinkerApiKey)
-    if (useTinkerFallback) {
-      const base = (creds.tinkerBaseUrl || 'https://tinker.thinkingmachines.dev/services/tinker-prod/oai/api/v1').replace(/\/+$/, '')
-      url = `${base}/chat/completions`
-      headers = {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${creds.tinkerApiKey}`,
-        'X-Api-Key': creds.tinkerApiKey
-      }
-      actualModel = 'thinkingmachines/Inkling-2-Small'
-      providerLabel = 'Thinking Machines Lab (Tinker)'
-    } else if (!creds.openRouterApiKey) {
-      return {
-        content: 'No OpenRouter or Tinker API key saved yet. Open Settings -> API & Credentials to add one.',
-        durationSec: elapsedSec(),
-        providerUsed: input.provider,
-        modelUsed: input.modelId,
-        projectPath: targetRoot,
-        writtenFiles: [],
-        steps: [],
-        usage: totalUsage,
-        liveCall: false,
-        error: 'Missing API key'
-      }
-    } else {
-      url = 'https://openrouter.ai/api/v1/chat/completions'
-      headers = {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${creds.openRouterApiKey}`,
-        'HTTP-Referer': 'https://frictioneer.dev',
-        'X-Title': 'Frictioneer Game Studio IDE'
-      }
-      providerLabel = 'OpenRouter'
+    return {
+      content: 'Sign in to your Frictioneer account to connect to the cloud AI backend.',
+      durationSec: elapsedSec(),
+      providerUsed: input.provider,
+      modelUsed: input.modelId,
+      projectPath: targetRoot,
+      writtenFiles: [],
+      steps: [],
+      usage: totalUsage,
+      liveCall: false,
+      error: 'Cloud session required'
     }
   }
 
@@ -791,12 +800,20 @@ export async function runAgentChat(
       const turnStart = Date.now()
       onEvent?.({ runId, type: 'status', statusText: '' })
 
-      const bodyPayload: Record<string, unknown> = {
-        model: actualModel,
-        messages: loopMessages,
-        temperature: 0.25,
-        max_tokens: 16384
-      }
+      const bodyPayload: Record<string, unknown> = useCloudBackend
+        ? {
+            provider: backendProvider,
+            modelId: actualModel,
+            messages: loopMessages,
+            temperature: 0.25,
+            max_tokens: 16384
+          }
+        : {
+            model: actualModel,
+            messages: loopMessages,
+            temperature: 0.25,
+            max_tokens: 16384
+          }
       if (sendTools) {
         bodyPayload.tools = AGENT_TOOLS_SCHEMA
         bodyPayload.tool_choice = 'auto'

@@ -5,7 +5,6 @@ import {
   Settings,
   Palette,
   Cpu,
-  Key,
   FolderOpen,
   Plug,
   Blocks,
@@ -16,7 +15,6 @@ import {
   Laptop,
   RefreshCw,
   Download,
-  Save,
   CheckCircle2,
   AlertCircle
 } from 'lucide-react'
@@ -25,12 +23,6 @@ import { THEMES_CATALOG } from '../data/explore'
 import { MODELS } from '../data/models'
 import { AAA_ENGINEERING_RULES, AAA_CAPTAIN_SYSTEM_PROMPT } from '../data/aaaAgentSystem'
 import { signOutUser } from '../lib/firebase'
-import {
-  checkBackendHealth,
-  getBackendUrl,
-  saveCloudCredentials,
-  setBackendUrl
-} from '../lib/backendClient'
 import type { FrictioneerCredentialsDTO } from '../../../preload/index.d'
 
 interface NavItem {
@@ -49,7 +41,6 @@ const NAV_ITEMS: NavItem[] = [
   { id: 'projects', label: 'Projects & setup', group: 'Workspace', icon: <FolderOpen className="w-3.5 h-3.5" /> },
   { id: 'mcp', label: 'MCP & plugins', group: 'Workspace', icon: <Plug className="w-3.5 h-3.5" /> },
   { id: 'integrations', label: 'Integrations', group: 'Workspace', icon: <Blocks className="w-3.5 h-3.5" /> },
-  { id: 'api', label: 'API & Credentials', group: 'Workspace', icon: <Key className="w-3.5 h-3.5" /> },
   { id: 'devices', label: 'Devices', group: 'Workspace', icon: <Laptop className="w-3.5 h-3.5" /> },
   { id: 'instructions', label: 'Instructions', group: 'Agent', icon: <FileText className="w-3.5 h-3.5" /> },
   { id: 'skills', label: 'Skills', group: 'Agent', icon: <Sparkles className="w-3.5 h-3.5" /> }
@@ -122,11 +113,6 @@ export const SettingsView: React.FC = () => {
     defaultProjectsRoot: 'C:\\Users\\Documents\\FrictioneerProjects',
     blenderBridgeEnabled: false
   })
-  const [credsPath, setCredsPath] = useState('')
-  const [savedNotice, setSavedNotice] = useState<string | null>(null)
-  const [backendUrlInput, setBackendUrlInput] = useState(() => getBackendUrl())
-  const [vaultStatus, setVaultStatus] = useState<string | null>(null)
-  const [checkingVault, setCheckingVault] = useState(false)
   const [probing, setProbing] = useState(false)
   const [probeMsg, setProbeMsg] = useState<string | null>(null)
   const [bridgeMsg, setBridgeMsg] = useState<string | null>(null)
@@ -145,56 +131,11 @@ export const SettingsView: React.FC = () => {
       .get()
       .then((res) => {
         setCreds(res.credentials)
-        setCredsPath(res.filePath)
         setDefaultProjectsRoot(res.credentials.defaultProjectsRoot)
       })
       .catch(() => {})
     window.Frictioneer?.mcp.getConfigJson().then(setMcpJson).catch(() => {})
   }, [setDefaultProjectsRoot])
-
-  const handleSaveCreds = async () => {
-    setBackendUrl(backendUrlInput)
-    const updated = await window.Frictioneer?.creds.save(creds)
-    if (updated) {
-      setDefaultProjectsRoot(updated.defaultProjectsRoot)
-      setBlenderBridgeEnabled(updated.blenderBridgeEnabled)
-    }
-
-    let notice = 'Saved to disk'
-    if (backendUrlInput.trim()) {
-      const cloudRes = await saveCloudCredentials({
-        tinkerApiKey: creds.tinkerApiKey,
-        tinkerBaseUrl: creds.tinkerBaseUrl,
-        openRouterApiKey: creds.openRouterApiKey,
-        tripoApiKey: creds.tripoApiKey,
-        meshyApiKey: creds.meshyApiKey,
-        defaultProjectsRoot: creds.defaultProjectsRoot
-      })
-      notice = cloudRes.synced
-        ? 'Saved locally & synced to encrypted cloud vault'
-        : `Saved locally (cloud vault: ${cloudRes.error || 'offline'})`
-    }
-
-    setSavedNotice(notice)
-    setTimeout(() => setSavedNotice(null), 3200)
-  }
-
-  const handleCheckVault = async () => {
-    setCheckingVault(true)
-    setVaultStatus(null)
-    setBackendUrl(backendUrlInput)
-    const health = await checkBackendHealth(backendUrlInput)
-    if (health.ok) {
-      setVaultStatus(
-        health.vaultReady && health.firebaseAdminReady
-          ? 'Connected — AES-256 cloud vault ready'
-          : 'Backend online — set CREDENTIAL_MASTER_KEY & FIREBASE_SERVICE_ACCOUNT_JSON on Render'
-      )
-    } else {
-      setVaultStatus('Could not reach backend URL')
-    }
-    setCheckingVault(false)
-  }
 
   const handlePickRoot = async () => {
     const picked = await window.Frictioneer?.project.selectRootFolder()
@@ -444,135 +385,6 @@ export const SettingsView: React.FC = () => {
                   </div>
                 </div>
               </section>
-            </>
-          )}
-
-          {/* 3. API & CREDENTIALS */}
-          {settingsSection === 'api' && (
-            <>
-              <div>
-                <h1 className="text-[22px] font-semibold text-[#F4F4F7] tracking-[-0.02em]">
-                  API & Credentials
-                </h1>
-                <p className="text-[12.5px] text-[#848492] mt-1">
-                  Keys are stored locally on your PC and never committed to git.
-                </p>
-              </div>
-
-              <div className="rounded-[10px] bg-[#16171A] border border-white/[0.07] divide-y divide-white/[0.06]">
-                <div className="p-4 space-y-2">
-                  <div className="text-[13px] font-medium text-[#EFEFF4]">
-                    Thinking Machines Lab — Tinker API Key
-                  </div>
-                  <input
-                    type="password"
-                    value={creds.tinkerApiKey}
-                    onChange={(e) => setCreds({ ...creds, tinkerApiKey: e.target.value })}
-                    placeholder="TINKER_API_KEY (tml_…)"
-                    className="w-full h-[34px] px-3 rounded-[8px] bg-[#101013] border border-white/[0.08] font-mono text-[12px] text-[#EDEDEF] placeholder:text-[#555562] outline-none"
-                  />
-                  <div className="text-[11px] font-mono text-[#6E6E7B]">
-                    Endpoint: {creds.tinkerBaseUrl}/chat/completions
-                  </div>
-                </div>
-
-                <div className="p-4 space-y-2">
-                  <div className="text-[13px] font-medium text-[#EFEFF4]">
-                    OpenRouter API Key (Top Featured Models)
-                  </div>
-                  <input
-                    type="password"
-                    value={creds.openRouterApiKey}
-                    onChange={(e) => setCreds({ ...creds, openRouterApiKey: e.target.value })}
-                    placeholder="sk-or-v1-…"
-                    className="w-full h-[34px] px-3 rounded-[8px] bg-[#101013] border border-white/[0.08] font-mono text-[12px] text-[#EDEDEF] placeholder:text-[#555562] outline-none"
-                  />
-                </div>
-
-                <div className="p-4 grid grid-cols-1 md:grid-cols-3 gap-3">
-                  <div>
-                    <label className="block text-[11.5px] text-[#9A9AA8] mb-1.5">
-                      Tripo3D Enterprise
-                    </label>
-                    <input
-                      type="password"
-                      value={creds.tripoApiKey}
-                      onChange={(e) => setCreds({ ...creds, tripoApiKey: e.target.value })}
-                      placeholder="tsk_…"
-                      className="w-full h-[32px] px-2.5 rounded-[7px] bg-[#101013] border border-white/[0.08] font-mono text-[11.5px] text-[#EDEDEF] outline-none"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-[11.5px] text-[#9A9AA8] mb-1.5">
-                      Meshy / Rodin 3D
-                    </label>
-                    <input
-                      type="password"
-                      value={creds.meshyApiKey}
-                      onChange={(e) => setCreds({ ...creds, meshyApiKey: e.target.value })}
-                      placeholder="msy_…"
-                      className="w-full h-[32px] px-2.5 rounded-[7px] bg-[#101013] border border-white/[0.08] font-mono text-[11.5px] text-[#EDEDEF] outline-none"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-[11.5px] text-[#9A9AA8] mb-1.5">
-                      ElevenLabs SFX
-                    </label>
-                    <input
-                      type="password"
-                      value={creds.elevenLabsApiKey}
-                      onChange={(e) => setCreds({ ...creds, elevenLabsApiKey: e.target.value })}
-                      placeholder="sk_…"
-                      className="w-full h-[32px] px-2.5 rounded-[7px] bg-[#101013] border border-white/[0.08] font-mono text-[11.5px] text-[#EDEDEF] outline-none"
-                    />
-                  </div>
-                </div>
-                <div className="p-4 space-y-2">
-                  <div className="flex items-center justify-between gap-2">
-                    <div>
-                      <div className="text-[13px] font-medium text-[#EFEFF4]">
-                        Render Cloud Credential Vault (Optional)
-                      </div>
-                      <div className="text-[11.5px] text-[#7A7A88]">
-                        Encrypts your API keys with AES-256-GCM on your Render backend so they never get lost across installs.
-                      </div>
-                    </div>
-                  </div>
-                  <div className="flex gap-2">
-                    <input
-                      value={backendUrlInput}
-                      onChange={(e) => setBackendUrlInput(e.target.value)}
-                      placeholder="https://frictioneer-backend.onrender.com"
-                      className="flex-1 h-[34px] px-3 rounded-[8px] bg-[#101013] border border-white/[0.08] font-mono text-[12px] text-[#EDEDEF] placeholder:text-[#555562] outline-none"
-                    />
-                    <button
-                      onClick={handleCheckVault}
-                      disabled={checkingVault || !backendUrlInput.trim()}
-                      className="h-[34px] px-3 rounded-[8px] bg-[#202127] hover:bg-[#2A2B33] disabled:opacity-45 text-[12px] text-white border border-white/[0.08] flex items-center gap-1.5"
-                    >
-                      <RefreshCw className={`w-3.5 h-3.5 ${checkingVault ? 'animate-spin' : ''}`} />
-                      <span>Test Vault</span>
-                    </button>
-                  </div>
-                  {vaultStatus && (
-                    <div className="text-[11.5px] font-mono text-[#9A9AA8]">{vaultStatus}</div>
-                  )}
-                </div>
-              </div>
-
-              <div className="flex items-center justify-between">
-                <span className="text-[11px] font-mono text-[#686876] truncate max-w-[440px]">
-                  {savedNotice ?? credsPath}
-                </span>
-                <button
-                  onClick={handleSaveCreds}
-                  className="h-[34px] px-4 rounded-[8px] text-[12.5px] font-medium text-white flex items-center gap-1.5"
-                  style={{ backgroundColor: 'var(--accent)' }}
-                >
-                  <Save className="w-3.5 h-3.5" />
-                  <span>Save Credentials</span>
-                </button>
-              </div>
             </>
           )}
 
