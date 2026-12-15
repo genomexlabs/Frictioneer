@@ -109,6 +109,77 @@ app.get('/health', (_req, res) => {
 })
 
 /**
+ * Direct zero-redirect (HTTP 200 OK) release download proxy for Microsoft Store & auto-updater.
+ * Follows GitHub Releases' 302 redirect server-side and streams bytes directly to the client.
+ * Example: https://frictioneer-backend.onrender.com/downloads/v1.0.0/Frictioneer-Setup-1.0.0.exe
+ */
+app.all('/downloads/:tag/:file', async (req, res) => {
+  if (req.method !== 'GET' && req.method !== 'HEAD') {
+    res.status(405).end()
+    return
+  }
+
+  const tag = String(req.params.tag || '').trim()
+  const file = String(req.params.file || '').trim()
+
+  // Allowlist safe tag & filename characters (no path traversal)
+  if (!/^v?[0-9]+\.[0-9]+\.[0-9]+(-[a-zA-Z0-9.]+)?$/.test(tag) || !/^[a-zA-Z0-9._-]+$/.test(file)) {
+    res.status(400).json({ error: 'Invalid release tag or filename.' })
+    return
+  }
+
+  const githubUrl = `https://github.com/genomexlabs/Frictioneer/releases/download/${encodeURIComponent(tag)}/${encodeURIComponent(file)}`
+
+  try {
+    const upstream = await fetch(githubUrl, {
+      method: req.method,
+      redirect: 'follow',
+      headers: {
+        'User-Agent': 'Frictioneer-Release-Proxy/1.0'
+      }
+    })
+
+    if (!upstream.ok) {
+      res.status(upstream.status).end()
+      return
+    }
+
+    const contentType = upstream.headers.get('content-type') || 'application/octet-stream'
+    const contentLength = upstream.headers.get('content-length')
+    const etag = upstream.headers.get('etag')
+
+    res.status(200)
+    res.setHeader('Content-Type', contentType)
+    if (contentLength) res.setHeader('Content-Length', contentLength)
+    if (etag) res.setHeader('ETag', etag)
+    res.setHeader('Content-Disposition', `attachment; filename="${file}"`)
+    res.setHeader('Cache-Control', 'public, max-age=3600')
+
+    if (req.method === 'HEAD' || !upstream.body) {
+      res.end()
+      return
+    }
+
+    const reader = upstream.body.getReader()
+    while (true) {
+      const { done, value } = await reader.read()
+      if (done) break
+      if (!res.write(Buffer.from(value))) {
+        await new Promise<void>((r) => res.once('drain', r))
+      }
+    }
+    res.end()
+  } catch (err) {
+    console.error('[Downloads Proxy] failed:', err)
+    if (!res.headersSent) {
+      res.status(502).json({ error: 'Failed to stream release asset.' })
+    } else {
+      res.end()
+    }
+  }
+})
+
+/**
  * POST /api/v1/waitlist/confirm
  * Sends an automated confirmation email (and optional Resend Event) when someone joins the waitlist.
  * Keeps RESEND_API_KEY 100% server-side on Render.
