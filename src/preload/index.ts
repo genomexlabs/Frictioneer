@@ -61,6 +61,18 @@ const api = {
   assets: {
     fetchPolyHaven: (type: 'models' | 'textures' | 'hdris', query?: string) =>
       ipcRenderer.invoke('assets:fetchPolyHaven', type, query)
+  },
+  updater: {
+    getVersion: () => ipcRenderer.invoke('updater:getVersion'),
+    getStatus: () => ipcRenderer.invoke('updater:getStatus'),
+    check: (feedUrl?: string) => ipcRenderer.invoke('updater:check', feedUrl),
+    install: (fallbackUrl?: string) => ipcRenderer.invoke('updater:install', fallbackUrl),
+    onStatus: (cb: (status: Record<string, unknown>) => void) => {
+      const listener = (_: Electron.IpcRendererEvent, payload: Record<string, unknown>) =>
+        cb(payload)
+      ipcRenderer.on('updater:status', listener)
+      return () => ipcRenderer.removeListener('updater:status', listener)
+    }
   }
 }
 

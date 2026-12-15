@@ -17,6 +17,7 @@ import {
   doc,
   getDoc,
   getDocs,
+  onSnapshot,
   setDoc,
   deleteDoc,
   query,
@@ -268,5 +269,48 @@ export async function loadUserOnboardingFromFirestore(
     return snap.data() as UserOnboardingProfile
   } catch {
     return null
+  }
+}
+
+export interface RemoteReleaseConfig {
+  latestVersion: string
+  releaseNotes?: string
+  downloadUrl?: string
+  feedUrl?: string
+  mandatory?: boolean
+}
+
+/**
+ * Real-time Firestore listener on `app_config/release`.
+ * Updating `latestVersion` in Firebase Console immediately pings all open Frictioneer apps.
+ */
+export function subscribeAppRelease(cb: (release: RemoteReleaseConfig | null) => void): () => void {
+  try {
+    return onSnapshot(
+      doc(db, 'app_config', 'release'),
+      (snap) => {
+        if (!snap.exists()) {
+          cb(null)
+          return
+        }
+        const data = snap.data()
+        if (typeof data?.latestVersion === 'string' && data.latestVersion.trim()) {
+          cb({
+            latestVersion: data.latestVersion.trim(),
+            releaseNotes: typeof data.releaseNotes === 'string' ? data.releaseNotes : undefined,
+            downloadUrl: typeof data.downloadUrl === 'string' ? data.downloadUrl : undefined,
+            feedUrl: typeof data.feedUrl === 'string' ? data.feedUrl : undefined,
+            mandatory: Boolean(data.mandatory)
+          })
+        } else {
+          cb(null)
+        }
+      },
+      () => {
+        // Silently ignore permission errors if app_config/release isn't created yet
+      }
+    )
+  } catch {
+    return () => {}
   }
 }

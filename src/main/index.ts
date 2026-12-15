@@ -8,10 +8,12 @@ import { abortAgentRun, runAgentChat, ChatTurnInput } from './llmClient'
 import { TerminalManager } from './terminalManager'
 import { installFrictioneerUnityBridge } from './unityBridge'
 import { SystemBrowserAuthBridge } from './authBridge'
+import { AppUpdaterManager } from './updater'
 
 const mcpBridge = new MCPBridgeManager()
 const terminalManager = new TerminalManager()
 const authBridge = new SystemBrowserAuthBridge()
+const updaterManager = new AppUpdaterManager()
 
 function createWindow(): BrowserWindow {
   const iconPath = join(app.getAppPath(), 'resources/logo.png')
@@ -86,6 +88,13 @@ app.whenReady().then(() => {
   })
 
   const mainWindow = createWindow()
+  updaterManager.init(mainWindow)
+
+  // Auto-Updater IPC
+  ipcMain.handle('updater:getVersion', () => updaterManager.getVersion())
+  ipcMain.handle('updater:getStatus', () => updaterManager.getStatus())
+  ipcMain.handle('updater:check', (_, feedUrl?: string) => updaterManager.checkForUpdates(feedUrl))
+  ipcMain.handle('updater:install', (_, fallbackUrl?: string) => updaterManager.installNow(fallbackUrl))
 
   // Window control IPC
   ipcMain.handle('window:minimize', () => mainWindow.minimize())

@@ -9,8 +9,24 @@ import { CaptainModal } from './components/CaptainModal'
 import { OnboardingFlow } from './components/OnboardingFlow'
 import { PostLoginOnboarding } from './components/PostLoginOnboarding'
 import { PixelSwarmCanvas } from './components/PixelSwarmCanvas'
-import { loadUserOnboardingFromFirestore, subscribeAuthState } from './lib/firebase'
+import {
+  loadUserOnboardingFromFirestore,
+  subscribeAppRelease,
+  subscribeAuthState
+} from './lib/firebase'
 import { useStudioStore } from './store/useStudioStore'
+
+function isNewerVersion(latest: string, current: string): boolean {
+  const a = latest.replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0)
+  const b = current.replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0)
+  for (let i = 0; i < Math.max(a.length, b.length); i++) {
+    const av = a[i] || 0
+    const bv = b[i] || 0
+    if (av > bv) return true
+    if (av < bv) return false
+  }
+  return false
+}
 
 export const App: React.FC = () => {
   const {
@@ -20,7 +36,8 @@ export const App: React.FC = () => {
     authUser,
     setDefaultProjectsRoot,
     setAuthUser,
-    hydrateThreadsFromCloud
+    hydrateThreadsFromCloud,
+    setAppUpdate
   } = useStudioStore()
   const [authChecked, setAuthChecked] = useState(false)
   const [showOnboarding, setShowOnboarding] = useState(false)
@@ -110,6 +127,50 @@ export const App: React.FC = () => {
     window.addEventListener('Frictioneer:replay-onboarding', onReplay)
     return () => window.removeEventListener('Frictioneer:replay-onboarding', onReplay)
   }, [])
+
+  // Live Auto-Updater + Real-Time Firestore Release Ping
+  useEffect(() => {
+    let currentVersion = '1.0.0'
+    window.Frictioneer?.updater
+      .getVersion()
+      .then((v) => {
+        if (v) {
+          currentVersion = v
+          setAppUpdate({ currentVersion: v })
+        }
+      })
+      .catch(() => {})
+
+    const unsubNative = window.Frictioneer?.updater.onStatus((status) => {
+      setAppUpdate({
+        ...status,
+        dismissed: status.phase === 'available' || status.phase === 'downloaded' ? false : undefined,
+        isPreview: false
+      })
+    })
+
+    const unsubFirestore = subscribeAppRelease((release) => {
+      if (!release) return
+      if (isNewerVersion(release.latestVersion, currentVersion)) {
+        setAppUpdate({
+          phase: 'available',
+          currentVersion,
+          latestVersion: release.latestVersion,
+          releaseNotes: release.releaseNotes,
+          downloadUrl: release.downloadUrl,
+          dismissed: false,
+          isPreview: false
+        })
+        // Trigger electron-updater background download in packaged builds
+        window.Frictioneer?.updater.check(release.feedUrl).catch(() => {})
+      }
+    })
+
+    return () => {
+      unsubNative?.()
+      unsubFirestore()
+    }
+  }, [setAppUpdate])
 
   const activeTab = topTabs.find((t) => t.id === activeTopTabId) ?? topTabs[0]
   const isSettings = activeTab?.kind === 'settings'

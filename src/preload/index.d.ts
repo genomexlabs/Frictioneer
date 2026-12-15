@@ -189,6 +189,39 @@ export interface FrictioneerAPI {
       }>
     >
   }
+  updater: {
+    getVersion: () => Promise<string>
+    getStatus: () => Promise<{
+      phase: 'idle' | 'checking' | 'available' | 'downloading' | 'downloaded' | 'up-to-date' | 'error'
+      currentVersion: string
+      latestVersion?: string
+      releaseNotes?: string
+      downloadUrl?: string
+      percent?: number
+      error?: string
+    }>
+    check: (feedUrl?: string) => Promise<{
+      phase: 'idle' | 'checking' | 'available' | 'downloading' | 'downloaded' | 'up-to-date' | 'error'
+      currentVersion: string
+      latestVersion?: string
+      releaseNotes?: string
+      downloadUrl?: string
+      percent?: number
+      error?: string
+    }>
+    install: (fallbackUrl?: string) => Promise<void>
+    onStatus: (
+      cb: (status: {
+        phase: 'idle' | 'checking' | 'available' | 'downloading' | 'downloaded' | 'up-to-date' | 'error'
+        currentVersion: string
+        latestVersion?: string
+        releaseNotes?: string
+        downloadUrl?: string
+        percent?: number
+        error?: string
+      }) => void
+    ) => () => void
+  }
 }
 
 declare global {

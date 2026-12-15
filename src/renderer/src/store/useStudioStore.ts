@@ -138,6 +138,17 @@ export interface ActiveTaskItem {
   status: 'running' | 'waiting'
 }
 
+export interface AppUpdateState {
+  phase: 'idle' | 'checking' | 'available' | 'downloading' | 'downloaded' | 'up-to-date' | 'error'
+  currentVersion: string
+  latestVersion?: string
+  releaseNotes?: string
+  downloadUrl?: string
+  percent?: number
+  dismissed?: boolean
+  isPreview?: boolean
+}
+
 export interface AuthUserInfo {
   uid: string
   email: string | null
@@ -151,6 +162,9 @@ interface StudioState {
   setAuthUser: (user: AuthUserInfo | null) => void
   cloudSyncStatus: 'idle' | 'syncing' | 'synced' | 'error'
   hydrateThreadsFromCloud: (uid: string) => Promise<void>
+  appUpdate: AppUpdateState
+  setAppUpdate: (patch: Partial<AppUpdateState>) => void
+  dismissUpdateBanner: () => void
 
   // Navigation & Tabs
   sidebarOpen: boolean
@@ -447,6 +461,18 @@ export const useStudioStore = create<StudioState>((set, get) => ({
   composerJustDropped: false,
   clearComposerDrop: () => set({ composerJustDropped: false }),
   cloudSyncStatus: 'idle',
+  appUpdate: {
+    phase: 'idle',
+    currentVersion: '1.0.0'
+  },
+  setAppUpdate: (patch) =>
+    set((s) => ({
+      appUpdate: { ...s.appUpdate, ...patch }
+    })),
+  dismissUpdateBanner: () =>
+    set((s) => ({
+      appUpdate: { ...s.appUpdate, dismissed: true }
+    })),
 
   hydrateThreadsFromCloud: async (uid) => {
     if (!uid) return
