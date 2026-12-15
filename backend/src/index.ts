@@ -128,6 +128,68 @@ function checkWaitlistIpLimit(ip: string): boolean {
   return true
 }
 
+/**
+ * Atomic server-side sequential waitlist counter (#1, #2, #3...) using Firebase Admin.
+ * Never blocked by client Firestore security rules.
+ */
+async function claimServerWaitlistNumber(
+  email: string,
+  role: string,
+  track: string
+): Promise<string> {
+  if (!isFirebaseAdminReady()) return '#1'
+  const db = getAdminDb()
+  const normalized = email.trim().toLowerCase()
+  const emailDocId = normalized.replace(/[^a-z0-9]/g, '_')
+  const counterRef = db.doc('waitlist_meta/counter')
+  const entryRef = db.doc(`waitlist_entries/${emailDocId}`)
+
+  const num = await db.runTransaction(async (tx) => {
+    const existing = await tx.get(entryRef)
+    if (existing.exists) {
+      const prev = existing.data()?.number
+      if (typeof prev === 'number' && prev > 0) return prev
+    }
+
+    const counterSnap = await tx.get(counterRef)
+    const current =
+      counterSnap.exists && typeof counterSnap.data()?.count === 'number'
+        ? (counterSnap.data()!.count as number)
+        : 0
+    const next = current + 1
+
+    tx.set(counterRef, { count: next, updatedAt: admin.firestore.FieldValue.serverTimestamp() }, { merge: true })
+    tx.set(entryRef, {
+      email: normalized,
+      role,
+      track,
+      number: next,
+      createdAt: admin.firestore.FieldValue.serverTimestamp()
+    })
+    return next
+  })
+
+  return `#${num}`
+}
+
+/**
+ * GET /api/v1/waitlist/count
+ * Returns current global waitlist count so the landing page can show the real next pass # in 0ms.
+ */
+app.get('/api/v1/waitlist/count', async (_req, res) => {
+  try {
+    if (!isFirebaseAdminReady()) {
+      res.json({ count: 0 })
+      return
+    }
+    const snap = await getAdminDb().doc('waitlist_meta/counter').get()
+    const count = snap.exists && typeof snap.data()?.count === 'number' ? snap.data()!.count : 0
+    res.json({ count })
+  } catch {
+    res.json({ count: 0 })
+  }
+})
+
 app.post('/api/v1/waitlist/confirm', async (req, res) => {
   const ip = req.ip || req.socket.remoteAddress || 'unknown'
   if (!checkWaitlistIpLimit(ip)) {
@@ -136,7 +198,6 @@ app.post('/api/v1/waitlist/confirm', async (req, res) => {
   }
 
   const email = String(req.body?.email || '').trim().toLowerCase()
-  const passNumber = String(req.body?.passNumber || '#1').trim()
   const role = String(req.body?.role || 'Game Builder').trim()
   const track = String(req.body?.track || 'Unity 6 Physics').trim()
 
@@ -145,9 +206,17 @@ app.post('/api/v1/waitlist/confirm', async (req, res) => {
     return
   }
 
+  // Always claim the real global sequential pass number (#1, #2, #3...) on the server
+  let passNumber = String(req.body?.passNumber || '#1').trim()
+  try {
+    passNumber = await claimServerWaitlistNumber(email, role, track)
+  } catch (err) {
+    console.warn('[Waitlist Counter] Firestore transaction failed:', err)
+  }
+
   const apiKey = (process.env.RESEND_API_KEY || '').trim()
   if (!apiKey) {
-    res.status(503).json({ error: 'RESEND_API_KEY is not configured on the server yet.' })
+    res.json({ ok: true, passNumber, emailSent: false, note: 'RESEND_API_KEY not configured' })
     return
   }
 

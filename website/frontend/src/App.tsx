@@ -26,7 +26,8 @@ import HalftoneWordmarkFooter from './components/ui/halftone-wordmark-footer'
 import {
   enqueueWaitlistSubmission,
   flushWaitlistQueue,
-  getOptimisticPassTicket
+  getOptimisticPassTicket,
+  prefetchWaitlistCount
 } from './lib/waitlistQueue'
 
 // Form ID comes from the environment (Vercel: VITE_FORMSPARK_FORM_ID). Never hardcoded.
@@ -386,6 +387,7 @@ export const App: React.FC = () => {
       })
     }
 
+    void prefetchWaitlistCount()
     void flushWaitlistQueue(FORMSPARK_FORM_ID, syncTicket)
     const onOnline = () => void flushWaitlistQueue(FORMSPARK_FORM_ID, syncTicket)
     window.addEventListener('online', onOnline)

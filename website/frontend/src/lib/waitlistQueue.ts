@@ -1,5 +1,3 @@
-import { claimSequentialWaitlistNumber } from './waitlistCounter'
-
 const QUEUE_KEY = 'frictioneer_waitlist_pending_queue_v1'
 const LOCAL_SEQ_KEY = 'frictioneer_waitlist_local_seq'
 const BACKEND_URL = (
@@ -34,10 +32,28 @@ function writeQueue(items: QueuedWaitlistItem[]): void {
   }
 }
 
+/**
+ * Prefetches the real global waitlist count from Render on page load
+ * so even the 0ms instant pass number is accurate (#N+1 instead of #1).
+ */
+export async function prefetchWaitlistCount(): Promise<void> {
+  try {
+    const res = await fetch(`${BACKEND_URL}/api/v1/waitlist/count`)
+    if (!res.ok) return
+    const data = (await res.json()) as { count?: number }
+    if (typeof data.count === 'number' && data.count >= 0) {
+      localStorage.setItem(LOCAL_SEQ_KEY, String(data.count))
+    }
+  } catch {
+    // ignore offline
+  }
+}
+
 export function getOptimisticPassTicket(): string {
   try {
     const prev = Number(localStorage.getItem(LOCAL_SEQ_KEY) || '0')
     const next = (Number.isFinite(prev) ? prev : 0) + 1
+    localStorage.setItem(LOCAL_SEQ_KEY, String(next))
     return `#${next}`
   } catch {
     return '#1'
@@ -65,14 +81,39 @@ export async function flushWaitlistQueue(
 
   for (const item of queue) {
     try {
-      const ticket =
-        item.ticket ||
-        (await claimSequentialWaitlistNumber(item.email, item.role, item.track))
-      item.ticket = ticket
-      onTicketResolved?.(item.email, ticket)
+      // 1) Claim real global sequential #N on Render (Firebase Admin) + send Resend confirmation email
+      const confirmRes = await fetch(`${BACKEND_URL}/api/v1/waitlist/confirm`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          email: item.email,
+          role: item.role,
+          track: item.track
+        }),
+        keepalive: true
+      })
 
+      if (!confirmRes.ok) {
+        throw new Error(`Backend confirm HTTP ${confirmRes.status}`)
+      }
+
+      const confirmData = (await confirmRes.json()) as { passNumber?: string }
+      const realTicket = confirmData.passNumber || item.ticket || '#1'
+      item.ticket = realTicket
+
+      const parsedNum = Number(realTicket.replace(/^#/, ''))
+      if (Number.isFinite(parsedNum) && parsedNum > 0) {
+        try {
+          localStorage.setItem(LOCAL_SEQ_KEY, String(parsedNum))
+        } catch {
+          // ignore
+        }
+      }
+      onTicketResolved?.(item.email, realTicket)
+
+      // 2) Also deliver to Formspark with the real global pass number
       if (formId) {
-        const res = await fetch(`https://submit-form.com/${encodeURIComponent(formId)}`, {
+        const fsRes = await fetch(`https://submit-form.com/${encodeURIComponent(formId)}`, {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
@@ -82,31 +123,16 @@ export async function flushWaitlistQueue(
             email: item.email,
             role: item.role,
             track: item.track,
-            passNumber: ticket,
+            passNumber: realTicket,
             source: 'frictioneer-landing'
           }),
           keepalive: true
         })
 
-        if (!res.ok) {
-          throw new Error(`Formspark HTTP ${res.status}`)
+        if (!fsRes.ok) {
+          throw new Error(`Formspark HTTP ${fsRes.status}`)
         }
       }
-
-      // Trigger automated Resend confirmation email via Render backend (best-effort)
-      fetch(`${BACKEND_URL}/api/v1/waitlist/confirm`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          email: item.email,
-          passNumber: ticket,
-          role: item.role,
-          track: item.track
-        }),
-        keepalive: true
-      }).catch(() => {
-        // non-blocking
-      })
       // Delivered cleanly — drop from queue!
     } catch (err) {
       console.warn('[WaitlistQueue] Delivery deferred, keeping in retry queue:', err)
