@@ -1,6 +1,7 @@
 import React from 'react'
 import ReactDOM from 'react-dom/client'
 import App from './App'
+import { PrivacyPage } from './components/PrivacyPage'
 import './index.css'
 
 const FRICTIONEER_ASCII = [
@@ -73,8 +74,9 @@ if (!(window as unknown as { __frictioneerBanner?: boolean }).__frictioneerBanne
   )
 }
 
+const path = window.location.pathname.replace(/\/+$/, '').toLowerCase()
+const isPrivacyRoute = path === '/privacy' || path === '/privacy-policy'
+
 ReactDOM.createRoot(document.getElementById('root') as HTMLElement).render(
-  <React.StrictMode>
-    <App />
-  </React.StrictMode>
+  <React.StrictMode>{isPrivacyRoute ? <PrivacyPage /> : <App />}</React.StrictMode>
 )

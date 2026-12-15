@@ -1304,6 +1304,10 @@ export const App: React.FC = () => {
                 <div className="flex items-center gap-2 font-mono">
                   <span>© 2026 Frictioneer</span>
                   <span>·</span>
+                  <a href="/privacy" className="hover:text-white transition-colors">
+                    Privacy
+                  </a>
+                  <span>·</span>
                   <span>All rights reserved</span>
                 </div>
                 <button
