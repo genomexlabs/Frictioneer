@@ -1,6 +1,7 @@
 node_modules/
 out/
 dist/
+release/
 website/frontend/node_modules/
 website/frontend/dist/
 .DS_Store

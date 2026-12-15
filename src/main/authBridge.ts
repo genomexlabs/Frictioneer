@@ -7,6 +7,8 @@ export interface BrowserAuthUser {
   displayName: string | null
   photoURL: string | null
   provider: string
+  oauthIdToken?: string | null
+  oauthAccessToken?: string | null
 }
 
 const AUTH_PORT = 45821
@@ -28,17 +30,13 @@ function buildAuthPageHtml(provider: 'google' | 'github'): string {
       width: 360px; padding: 30px; border-radius: 14px; background: #131315;
       border: 1px solid rgba(255,255,255,0.08); text-align: center;
     }
-    .logo {
-      width: 44px; height: 44px; border-radius: 10px; background: #F4F4F6; color: #0A0A0B;
-      font-weight: 700; font-size: 16px; display: inline-flex; align-items: center; justify-content: center; margin-bottom: 16px;
-    }
     h1 { font-size: 18px; margin: 0 0 8px; font-weight: 600; }
     p { font-size: 13px; color: #9898A4; margin: 0 0 20px; line-height: 1.5; }
     button {
-      width: 100%; height: 40px; border-radius: 8px; border: none; background: #2B948B;
-      color: #fff; font-size: 13.5px; font-weight: 500; cursor: pointer;
+      width: 100%; height: 40px; border-radius: 8px; border: none; background: #F2F2F5;
+      color: #0A0A0B; font-size: 13.5px; font-weight: 600; cursor: pointer;
     }
-    button:hover { background: #34A89E; }
+    button:hover { background: #FFFFFF; }
     button:disabled { opacity: 0.6; cursor: wait; }
     .err { color: #EF4444; font-size: 12.5px; margin-top: 14px; line-height: 1.45; }
     .ok { color: #4ADE80; font-size: 13px; font-weight: 500; margin-top: 8px; }
@@ -46,9 +44,8 @@ function buildAuthPageHtml(provider: 'google' | 'github'): string {
 </head>
 <body>
   <div class="card">
-    <div class="logo">FR</div>
     <h1 id="title">Sign in to Frictioneer</h1>
-    <p id="desc">Click below to authenticate with ${providerLabel} and return to Frictioneer Desktop.</p>
+    <p id="desc">Authenticate with ${providerLabel} to return directly to Frictioneer Desktop.</p>
     <button id="btn">Continue with ${providerLabel}</button>
     <div id="status"></div>
   </div>
@@ -82,7 +79,12 @@ function buildAuthPageHtml(provider: 'google' | 'github'): string {
     const desc = document.getElementById('desc');
     const status = document.getElementById('status');
 
-    async function finish(user) {
+    async function deliverToApp(result) {
+      const user = result.user;
+      const cred = "${provider}" === "google"
+        ? GoogleAuthProvider.credentialFromResult(result)
+        : GithubAuthProvider.credentialFromResult(result);
+
       await fetch('/callback', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -91,7 +93,9 @@ function buildAuthPageHtml(provider: 'google' | 'github'): string {
           email: user.email,
           displayName: user.displayName,
           photoURL: user.photoURL,
-          provider: "${provider}"
+          provider: "${provider}",
+          oauthIdToken: cred?.idToken || null,
+          oauthAccessToken: cred?.accessToken || null
         })
       });
       title.textContent = 'Signed in to Frictioneer';
@@ -99,27 +103,34 @@ function buildAuthPageHtml(provider: 'google' | 'github'): string {
       btn.style.display = 'none';
       status.className = 'ok';
       status.textContent = 'Authenticated as ' + (user.email || user.displayName || user.uid);
-      setTimeout(() => { try { window.close(); } catch {} }, 900);
+      setTimeout(() => { try { window.close(); } catch {} }, 700);
     }
 
-    btn.addEventListener('click', async () => {
+    async function runPopup(isAuto) {
       btn.disabled = true;
-      btn.textContent = 'Waiting for ${providerLabel}...';
+      btn.textContent = 'Waiting for ${providerLabel}…';
       status.className = '';
       status.textContent = '';
       try {
         await signOut(auth).catch(() => {});
         const res = await signInWithPopup(auth, prov);
-        await finish(res.user);
+        await deliverToApp(res);
       } catch (err) {
         btn.disabled = false;
         btn.textContent = 'Continue with ${providerLabel}';
+        const msg = (err && err.message) ? err.message.replace(/^Firebase:\\s*/i, '') : String(err);
+        if (isAuto && /popup-blocked/i.test(msg)) {
+          // Browser blocked auto-popup; button is ready for 1 click without showing an error
+          return;
+        }
         status.className = 'err';
-        status.textContent = (err && err.message)
-          ? err.message.replace(/^Firebase:\\s*/i, '')
-          : String(err);
+        status.textContent = msg;
       }
-    });
+    }
+
+    btn.addEventListener('click', () => runPopup(false));
+    // Attempt immediate popup on load (zero third-party cookies required, works in Brave Shields)
+    runPopup(true);
   </script>
 </body>
 </html>`
@@ -163,6 +174,7 @@ export class SystemBrowserAuthBridge {
             } catch (err) {
               res.writeHead(400)
               res.end('Invalid payload')
+              this.stop()
               reject(err)
             }
           })
@@ -174,13 +186,18 @@ export class SystemBrowserAuthBridge {
       })
 
       this.server = server
+
       server.on('error', (err) => {
         this.stop()
         reject(err)
       })
 
       server.listen(AUTH_PORT, '127.0.0.1', () => {
-        shell.openExternal(`http://localhost:${AUTH_PORT}/auth`)
+        const url = `http://localhost:${AUTH_PORT}/auth`
+        shell.openExternal(url).catch((err) => {
+          this.stop()
+          reject(err)
+        })
       })
     })
   }

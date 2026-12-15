@@ -2,9 +2,11 @@ import React, { useState } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { ArrowLeft, Minus, Square, X, Github } from 'lucide-react'
 import appLogo from '../assets/logo.png'
+import onboardingBg from '../assets/onboarding-bg.avif'
 import {
   signInWithGoogle,
   signInWithGithub,
+  signInWithOAuthCredential,
   signInWithEmail,
   signUpWithEmail
 } from '../lib/firebase'
@@ -46,6 +48,10 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({ onComplete }) =>
     try {
       if (window.Frictioneer?.auth.openBrowserLogin) {
         const user = await window.Frictioneer.auth.openBrowserLogin(provider)
+        // Hydrate Electron's real Firebase Auth session so Firestore & Render backend tokens work seamlessly
+        await signInWithOAuthCredential(provider, user.oauthIdToken, user.oauthAccessToken).catch(
+          () => {}
+        )
         const profile = {
           uid: user.uid,
           email: user.email,
@@ -132,7 +138,7 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({ onComplete }) =>
         </div>
       </div>
 
-      {/* Original Game-Studio Animated Background: Volumetric Emerald-Teal Aurora + 3D Topographic Wireframe Terrain */}
+      {/* Blurred F1 Background Image — animates cleanly to right panel on Sign In */}
       <motion.div
         initial={false}
         animate={
@@ -153,90 +159,21 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({ onComplete }) =>
               }
         }
         transition={{ type: 'spring', stiffness: 170, damping: 24, mass: 0.9 }}
-        className="fixed z-10 overflow-hidden border border-white/[0.08]"
-        style={{
-          background:
-            'radial-gradient(ellipse 90% 70% at 72% 18%, rgba(43, 148, 139, 0.58) 0%, rgba(16, 48, 52, 0.72) 40%, rgba(10, 14, 18, 0.96) 76%, #07080A 100%)'
-        }}
+        className="fixed z-10 overflow-hidden border border-white/[0.08] bg-[#07080A]"
       >
-        {/* Secondary Atmospheric Glow Ribbons */}
+        <img
+          src={onboardingBg}
+          alt=""
+          aria-hidden="true"
+          className="absolute inset-0 w-full h-full object-cover blur-[6px] scale-105 brightness-[0.78] select-none pointer-events-none"
+        />
+
+        {/* Subtle Dark Gradient Overlay for Crisp Readability */}
         <div
           className="absolute inset-0 pointer-events-none"
           style={{
             background:
-              'radial-gradient(ellipse 65% 45% at 22% 82%, rgba(56, 189, 248, 0.24) 0%, transparent 65%), radial-gradient(ellipse 50% 40% at 80% 75%, rgba(16, 185, 129, 0.26) 0%, transparent 60%)'
-          }}
-        />
-
-        {/* 3D Perspective Topographic Game-World Wireframe Mesh */}
-        <svg
-          viewBox="0 0 1440 900"
-          preserveAspectRatio="xMidYMax slice"
-          className="absolute inset-0 w-full h-full opacity-55"
-        >
-          <defs>
-            <linearGradient id="meshLine" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor="#5EEAD4" stopOpacity="0.08" />
-              <stop offset="45%" stopColor="#2B948B" stopOpacity="0.48" />
-              <stop offset="100%" stopColor="#38BDF8" stopOpacity="0.22" />
-            </linearGradient>
-            <linearGradient id="horizonGlow" x1="0" y1="0" x2="1" y2="0">
-              <stop offset="0%" stopColor="#0A0A0B" stopOpacity="0" />
-              <stop offset="50%" stopColor="#5EEAD4" stopOpacity="0.4" />
-              <stop offset="100%" stopColor="#0A0A0B" stopOpacity="0" />
-            </linearGradient>
-          </defs>
-
-          {/* Horizon light seam */}
-          <rect x="0" y="458" width="1440" height="2" fill="url(#horizonGlow)" />
-
-          {/* Perspective radial terrain grid lines */}
-          {Array.from({ length: 19 }).map((_, i) => {
-            const topX = 720 + (i - 9) * 58
-            const botX = 720 + (i - 9) * 210
-            return (
-              <line
-                key={`v-${i}`}
-                x1={topX}
-                y1={460}
-                x2={botX}
-                y2={900}
-                stroke="url(#meshLine)"
-                strokeWidth="1"
-              />
-            )
-          })}
-
-          {/* Undulating topographic wave contours */}
-          {[495, 535, 585, 645, 718, 805].map((y, idx) => (
-            <path
-              key={`h-${idx}`}
-              d={`M 0 ${y} Q 260 ${y - 24 - idx * 4} 540 ${y + 10} T 1080 ${y - 18} T 1440 ${y + 8}`}
-              fill="none"
-              stroke="url(#meshLine)"
-              strokeWidth={1 + idx * 0.15}
-            />
-          ))}
-
-          {/* Floating wireframe geometric icosahedron / engine node rings */}
-          <g opacity="0.42" stroke="#5EEAD4" fill="none">
-            <circle cx="1040" cy="250" r="145" strokeWidth="0.8" strokeDasharray="4 6" />
-            <circle cx="1040" cy="250" r="95" strokeWidth="1" />
-            <polygon points="1040,165 1114,208 1114,292 1040,335 966,292 966,208" strokeWidth="1" />
-            <line x1="1040" y1="165" x2="1040" y2="335" strokeWidth="0.7" />
-            <line x1="966" y1="208" x2="1114" y2="292" strokeWidth="0.7" />
-            <line x1="1114" y1="208" x2="966" y2="292" strokeWidth="0.7" />
-          </g>
-        </svg>
-
-        {/* Halftone Dither Dot-Matrix Texture */}
-        <div
-          className="absolute inset-0 pointer-events-none opacity-65"
-          style={{
-            backgroundImage:
-              'radial-gradient(rgba(8, 10, 12, 0.62) 1px, transparent 1px), radial-gradient(rgba(255,255,255,0.12) 1px, transparent 1px)',
-            backgroundSize: '4px 4px, 6px 6px',
-            backgroundPosition: '0 0, 2px 2px'
+              'linear-gradient(180deg, rgba(10,10,12,0.45) 0%, rgba(10,10,12,0.28) 45%, rgba(10,10,12,0.62) 100%)'
           }}
         />
 
@@ -247,7 +184,7 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({ onComplete }) =>
           className="absolute inset-0 pointer-events-none"
           style={{
             background:
-              'radial-gradient(circle at 50% 48%, rgba(10,10,11,0.92) 0%, rgba(10,10,11,0.72) 26%, rgba(10,10,11,0) 58%)'
+              'radial-gradient(circle at 50% 48%, rgba(10,10,11,0.78) 0%, rgba(10,10,11,0.45) 32%, rgba(10,10,11,0) 64%)'
           }}
         />
       </motion.div>
@@ -268,8 +205,8 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({ onComplete }) =>
               alt="Frictioneer"
               className="w-[52px] h-[52px] rounded-[12px] object-cover shadow-2xl mb-5"
             />
-            <h1 className="text-[25px] font-medium text-[#F6F6F8] tracking-[-0.03em] leading-[1.22] max-w-[290px]">
-              Agent swarms for your game studio
+            <h1 className="text-[25px] font-medium text-[#F6F6F8] tracking-[-0.03em] leading-[1.22] max-w-[300px]">
+              Build 3D worlds with real physics
             </h1>
             <button
               onClick={() => {
@@ -309,9 +246,11 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({ onComplete }) =>
           >
             <div className="w-full max-w-[306px] space-y-5">
               <div className="flex flex-col items-center text-center">
-                <div className="w-[36px] h-[36px] rounded-[9px] bg-[#F4F4F6] text-[#0A0A0B] flex items-center justify-center font-bold text-[15px] tracking-tighter mb-3.5">
-                  VK
-                </div>
+                <img
+                  src={appLogo}
+                  alt="Frictioneer"
+                  className="w-[42px] h-[42px] rounded-[10px] object-cover shadow-lg mb-3.5"
+                />
                 <h2 className="text-[20px] font-semibold text-[#F4F4F7] tracking-[-0.02em]">
                   {authMode === 'login' ? 'Sign in to Frictioneer' : 'Create your Frictioneer account'}
                 </h2>
@@ -387,13 +326,14 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({ onComplete }) =>
                   <p className="text-[12px] text-[#EF4444] leading-snug pt-0.5">{errorMsg}</p>
                 )}
 
-                <button
-                  type="submit"
-                  className="w-full h-[36px] rounded-[8px] text-[12.5px] font-medium text-white transition-opacity hover:opacity-95 mt-1"
-                  style={{ backgroundColor: 'var(--accent)' }}
-                >
-                  {authMode === 'login' ? 'Continue' : 'Create account'}
-                </button>
+                <div className="pt-2.5">
+                  <button
+                    type="submit"
+                    className="w-full h-[38px] rounded-[8px] bg-[#F2F2F5] hover:bg-white text-[#0A0A0B] text-[13px] font-semibold transition-colors shadow-sm"
+                  >
+                    {authMode === 'login' ? 'Continue' : 'Create account'}
+                  </button>
+                </div>
               </form>
 
               <div className="text-center text-[11.5px] text-[#747482]">
@@ -438,9 +378,11 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({ onComplete }) =>
             className="fixed left-0 top-0 bottom-0 w-[51%] z-20 flex flex-col items-center justify-center px-8"
           >
             <div className="w-full max-w-[300px] flex flex-col items-center text-center">
-              <div className="w-[36px] h-[36px] rounded-[9px] bg-[#F4F4F6] text-[#0A0A0B] flex items-center justify-center font-bold text-[15px] tracking-tighter mb-4">
-                VK
-              </div>
+              <img
+                src={appLogo}
+                alt="Frictioneer"
+                className="w-[42px] h-[42px] rounded-[10px] object-cover shadow-lg mb-4"
+              />
               <h2 className="text-[19px] font-semibold text-[#F4F4F7]">Signing you in</h2>
               <div className="mt-2 inline-flex items-center gap-2 text-[12px] text-[#848490]">
                 <span className="grid grid-cols-3 gap-[2px] w-[10px] h-[10px]">

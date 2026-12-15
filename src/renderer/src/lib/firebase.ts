@@ -4,6 +4,7 @@ import {
   GoogleAuthProvider,
   GithubAuthProvider,
   signInWithPopup,
+  signInWithCredential,
   signInWithEmailAndPassword,
   createUserWithEmailAndPassword,
   signOut,
@@ -50,6 +51,22 @@ export async function signInWithGoogle() {
 
 export async function signInWithGithub() {
   return signInWithPopup(auth, githubProvider)
+}
+
+export async function signInWithOAuthCredential(
+  provider: 'google' | 'github',
+  idToken?: string | null,
+  accessToken?: string | null
+) {
+  if (provider === 'google' && (idToken || accessToken)) {
+    const cred = GoogleAuthProvider.credential(idToken || null, accessToken || undefined)
+    return signInWithCredential(auth, cred)
+  }
+  if (provider === 'github' && accessToken) {
+    const cred = GithubAuthProvider.credential(accessToken)
+    return signInWithCredential(auth, cred)
+  }
+  return null
 }
 
 export async function signInWithEmail(email: string, password: string) {

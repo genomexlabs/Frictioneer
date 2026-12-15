@@ -167,6 +167,8 @@ export interface FrictioneerAPI {
       displayName: string | null
       photoURL: string | null
       provider: string
+      oauthIdToken?: string | null
+      oauthAccessToken?: string | null
     }>
     cancelBrowserLogin: () => Promise<void>
   }
