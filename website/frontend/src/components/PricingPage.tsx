@@ -100,7 +100,7 @@ export const PricingPage: React.FC = () => {
   const [authBusy, setAuthBusy] = useState(false)
 
   // Checkout state
-  const [startTrial, setStartTrial] = useState(true)
+  const [startTrial, setStartTrial] = useState(false)
   const [couponInput, setCouponInput] = useState('')
   const [appliedCoupon, setAppliedCoupon] = useState<{
     code: string
@@ -129,8 +129,8 @@ export const PricingPage: React.FC = () => {
         return
       }
       if (wantsCheckout) {
-        setCheckoutOpen(true)
-        window.history.replaceState({}, '', '/pricing')
+        window.location.replace('/checkout?plan=pro')
+        return
       }
       unsubPlan = onSnapshot(
         doc(db, 'users', u.uid, 'billing', 'plan'),
@@ -191,14 +191,12 @@ export const PricingPage: React.FC = () => {
     }
   }
 
-  const openProCheckout = (withTrial = true) => {
-    setStartTrial(withTrial)
-    setCheckoutSuccess(null)
-    setCheckoutError(null)
+  const openProCheckout = () => {
+    const nextPath = `/checkout?plan=pro&cycle=${billingCycle}`
     if (!user) {
-      window.location.href = '/login?next=/pricing%3Fcheckout%3Dpro'
+      window.location.href = `/login?next=${encodeURIComponent(nextPath)}`
     } else {
-      setCheckoutOpen(true)
+      window.location.href = nextPath
     }
   }
 
@@ -281,7 +279,8 @@ export const PricingPage: React.FC = () => {
           Authorization: `Bearer ${idToken}`
         },
         body: JSON.stringify({
-          startTrial,
+          startTrial: false,
+          billingCycle,
           couponCode: appliedCoupon?.code || undefined
         })
       })
@@ -583,7 +582,7 @@ export const PricingPage: React.FC = () => {
             ) : (
               <button
                 type="button"
-                onClick={() => openProCheckout(true)}
+                onClick={openProCheckout}
                 className="h-[42px] w-full rounded-full bg-gradient-to-b from-[#4AC8FF] to-[#1FA0EE] hover:brightness-110 text-white text-[13px] font-semibold flex items-center justify-center gap-1 shadow-[0_8px_24px_rgba(45,180,255,0.35)] transition-all"
               >
                 <span>Start with Pro</span>
@@ -949,18 +948,15 @@ export const PricingPage: React.FC = () => {
               </button>
             </div>
 
-            <label className="flex items-center justify-between p-3.5 rounded-[11px] bg-[#0a0a0b] border border-white/[0.1] cursor-pointer">
+            <div className="p-3.5 rounded-[11px] bg-[#0a0a0b] border border-white/[0.1] flex items-center justify-between">
               <div>
-                <div className="text-[13px] font-medium text-white">Include 7-day free trial</div>
-                <div className="text-[11.5px] text-[#848694]">$0 due today · cancel anytime</div>
+                <div className="text-[13px] font-medium text-white">Razorpay Secure Checkout</div>
+                <div className="text-[11.5px] text-[#848694]">7-day refund / trial guarantee · cancel anytime</div>
               </div>
-              <input
-                type="checkbox"
-                checked={startTrial}
-                onChange={(e) => setStartTrial(e.target.checked)}
-                className="w-4 h-4 accent-[#2DB4FF]"
-              />
-            </label>
+              <span className="text-[10.5px] font-mono uppercase tracking-[0.08em] text-[#4AC8FF] px-2 py-0.5 rounded-full bg-[#2DB4FF]/10 border border-[#2DB4FF]/25">
+                Required
+              </span>
+            </div>
 
             <div className="space-y-2">
               <div className="text-[12px] font-medium text-[#C8CAD2] flex items-center gap-1.5">

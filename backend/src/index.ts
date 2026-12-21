@@ -625,6 +625,7 @@ const BUILTIN_COUPONS: Record<string, { percentOff: number; label: string }> = {
 }
 
 const PRO_PRICE_INR_PAISE = 84900 // ~ $10/mo in INR paise (sustainable test & live tier)
+const PRO_YEARLY_INR_PAISE = 67900 // ~ $8/mo billed yearly in INR paise
 const PRO_MONTHLY_HOSTED_TOKENS = 5_000_000
 const FREE_MONTHLY_HOSTED_TOKENS = 1_000_000
 
@@ -687,27 +688,28 @@ app.post('/api/v1/billing/create-order', requireFirebaseAuth, async (req: Authed
     res.status(401).json({ ok: false, error: 'Authentication required.' })
     return
   }
-  const startTrial = Boolean(req.body?.startTrial)
+  const billingCycle = req.body?.billingCycle === 'yearly' ? 'yearly' : 'monthly'
+  const basePricePaise = billingCycle === 'yearly' ? PRO_YEARLY_INR_PAISE : PRO_PRICE_INR_PAISE
   const coupon = await resolveCoupon(req.body?.couponCode)
   const discountPct = coupon?.percentOff || 0
-  const amountPaise = Math.round(PRO_PRICE_INR_PAISE * (1 - discountPct / 100))
+  const amountPaise = Math.round(basePricePaise * (1 - discountPct / 100))
 
-  // 7-day free trial or 100%-off coupon activates immediately with zero upfront charge
-  if (startTrial || amountPaise <= 0) {
+  // Only a valid 100%-off coupon activates immediately with zero upfront charge.
+  // Regular Pro checkouts always go through Razorpay so no account can bypass payment.
+  if (amountPaise <= 0 && coupon) {
     const now = Date.now()
-    const trialEndsAtMs = startTrial ? now + 7 * 86_400_000 : undefined
-    const currentPeriodEndMs = startTrial ? now + 7 * 86_400_000 : now + 30 * 86_400_000
+    const currentPeriodEndMs = now + 30 * 86_400_000
     if (isFirebaseAdminReady()) {
       await getAdminDb()
         .doc(`users/${uid}/billing/plan`)
         .set(
           {
             plan: 'pro',
-            status: startTrial ? 'trialing' : 'active',
-            trialEndsAtMs: trialEndsAtMs || null,
+            status: 'active',
+            trialEndsAtMs: null,
             currentPeriodEndMs,
             cancelAtPeriodEnd: false,
-            couponCode: coupon?.code || null,
+            couponCode: coupon.code,
             monthlyTokenCap: PRO_MONTHLY_HOSTED_TOKENS,
             updatedAtMs: now,
             updatedAt: admin.firestore.FieldValue.serverTimestamp()
@@ -719,10 +721,10 @@ app.post('/api/v1/billing/create-order', requireFirebaseAuth, async (req: Authed
       ok: true,
       bypassedCheckout: true,
       plan: 'pro',
-      status: startTrial ? 'trialing' : 'active',
-      trialEndsAtMs,
+      status: 'active',
+      trialEndsAtMs: null,
       currentPeriodEndMs,
-      couponCode: coupon?.code || null
+      couponCode: coupon.code
     })
     return
   }
