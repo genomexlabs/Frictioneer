@@ -12,7 +12,7 @@ import {
   type User
 } from 'firebase/auth'
 import { doc, getFirestore, serverTimestamp, setDoc } from 'firebase/firestore'
-import { Check, X, Sparkles, ShieldCheck, Tag, ArrowLeft, LogOut, Zap } from 'lucide-react'
+import { Check, X, Sparkles, Tag, ArrowLeft, LogOut } from 'lucide-react'
 import HalftoneWordmarkFooter from './ui/halftone-wordmark-footer'
 
 const firebaseConfig = {
@@ -76,6 +76,13 @@ export const PricingPage: React.FC = () => {
   const [checkoutBusy, setCheckoutBusy] = useState(false)
   const [checkoutSuccess, setCheckoutSuccess] = useState<string | null>(null)
   const [checkoutError, setCheckoutError] = useState<string | null>(null)
+  const [expandedPlans, setExpandedPlans] = useState<{ free: boolean; pro: boolean; teams: boolean }>({
+    free: false,
+    pro: false,
+    teams: false
+  })
+  const togglePlanExpand = (key: 'free' | 'pro' | 'teams') =>
+    setExpandedPlans((prev) => ({ ...prev, [key]: !prev[key] }))
 
   useEffect(() => {
     return onAuthStateChanged(auth, (u) => {
@@ -301,41 +308,36 @@ export const PricingPage: React.FC = () => {
         </div>
       </header>
 
-      <main className="flex-1 max-w-[1180px] w-full mx-auto px-5 py-16 md:py-24 space-y-20">
-        {/* Punchy Strikethrough Hero */}
-        <section className="text-center max-w-[820px] mx-auto space-y-6">
-          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#2B948B]/15 border border-[#2B948B]/40 text-[#5EEAD4] text-[11.5px] font-mono tracking-wide uppercase">
-            <Zap className="w-3 h-3" />
-            <span>Transparent Pricing · 7-Day Free Trial on Pro</span>
-          </div>
-
+      <main className="flex-1 max-w-[1180px] w-full mx-auto px-5 py-16 md:py-24 space-y-16">
+        {/* Punchy Hero + Strikethrough Cards */}
+        <section className="text-center max-w-[960px] mx-auto space-y-8">
           <h1 className="text-[40px] sm:text-[56px] font-semibold tracking-[-0.03em] leading-[1.05] text-white">
             Ship 3D games.
             <br />
             <span className="font-poster text-[#5EEAD4]">Not API bills.</span>
           </h1>
 
-          {/* Catchy red strikethrough lines */}
-          <div className="space-y-2.5 pt-2 text-[16px] sm:text-[18px]">
-            <div className="flex flex-wrap items-center justify-center gap-2.5">
-              <span className="line-through decoration-[#EF4444] decoration-2 text-[#7E808E]">
+          {/* Catchy red strikethrough lines in sleek cards */}
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-left pt-2">
+            <div className="rounded-[14px] bg-[#131314] border border-white/[0.08] p-5 space-y-1.5">
+              <div className="text-[13.5px] line-through decoration-[#EF4444] decoration-2 text-[#7E808E]">
                 Frontier model &ldquo;extra markup&rdquo; fee
-              </span>
-              <span className="text-white font-semibold">We&apos;re not those guys.</span>
+              </div>
+              <div className="text-[16px] text-white font-semibold">We&apos;re not those guys.</div>
             </div>
-            <div className="flex flex-wrap items-center justify-center gap-2.5">
-              <span className="line-through decoration-[#EF4444] decoration-2 text-[#7E808E]">
+            <div className="rounded-[14px] bg-[#131314] border border-white/[0.08] p-5 space-y-1.5">
+              <div className="text-[13.5px] line-through decoration-[#EF4444] decoration-2 text-[#7E808E]">
                 Surprise 1M-token invoice overnight
-              </span>
-              <span className="text-[#5EEAD4] font-semibold">Seriously?</span>
+              </div>
+              <div className="text-[16px] text-[#5EEAD4] font-semibold">Seriously?</div>
             </div>
-            <div className="flex flex-wrap items-center justify-center gap-2.5">
-              <span className="line-through decoration-[#EF4444] decoration-2 text-[#7E808E]">
+            <div className="rounded-[14px] bg-[#131314] border border-white/[0.08] p-5 space-y-1.5">
+              <div className="text-[13.5px] line-through decoration-[#EF4444] decoration-2 text-[#7E808E]">
                 Painful cancellation mazes
-              </span>
-              <span className="text-white font-semibold">
-                Cancel anytime — keep Pro till month-end.
-              </span>
+              </div>
+              <div className="text-[16px] text-white font-semibold">
+                Cancel anytime. Keep Pro till month-end.
+              </div>
             </div>
           </div>
         </section>
@@ -343,162 +345,193 @@ export const PricingPage: React.FC = () => {
         {/* 3 Pricing Tiers */}
         <section className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-stretch">
           {/* FREE */}
-          <div className="rounded-[18px] bg-[#131314] border border-white/[0.09] p-7 flex flex-col justify-between gap-8">
-            <div className="space-y-5">
-              <div className="flex items-center justify-between">
-                <span className="text-[12px] font-mono uppercase tracking-wider text-[#9A9AA8]">
-                  Free
-                </span>
-                <span className="px-2.5 py-0.5 rounded-full text-[10.5px] font-semibold bg-white/[0.06] text-[#C8CAD2]">
-                  Auto-allotted
-                </span>
+          {(() => {
+            const items = [
+              'Full Frictioneer IDE + Unity 6 Bridge',
+              'Unlimited BYOK (NVIDIA, Groq, Cloudflare, Gemini, Cohere, OpenRouter)',
+              'Built-in Sculta 3D WASM modeling engine',
+              'Aider + Cline + Cursor Context Harness',
+              '1M monthly hosted free-model tokens',
+              'Live viewport preview & C# verifier'
+            ]
+            const shown = expandedPlans.free ? items : items.slice(0, 3)
+            return (
+              <div className="rounded-[18px] bg-[#131314] border border-white/[0.09] p-7 flex flex-col justify-between gap-8">
+                <div className="space-y-5">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[12px] font-mono uppercase tracking-wider text-[#9A9AA8]">
+                      Free
+                    </span>
+                    <span className="px-2.5 py-0.5 rounded-full text-[10.5px] font-semibold bg-white/[0.06] text-[#C8CAD2]">
+                      Auto-allotted
+                    </span>
+                  </div>
+                  <div>
+                    <div className="text-[42px] font-semibold text-white tracking-tight">$0</div>
+                    <p className="text-[13px] text-[#8A8A96] mt-1">
+                      Generous access forever. Zero credit card required.
+                    </p>
+                  </div>
+                  <div className="space-y-3 pt-2">
+                    <ul className="space-y-3 text-[13.5px] text-[#D4D6DE]">
+                      {shown.map((item) => (
+                        <li key={item} className="flex items-start gap-2.5">
+                          <Check className="w-4 h-4 text-[#5EEAD4] mt-0.5 shrink-0" />
+                          <span>{item}</span>
+                        </li>
+                      ))}
+                    </ul>
+                    <button
+                      type="button"
+                      onClick={() => togglePlanExpand('free')}
+                      className="text-[12px] font-medium text-[#9A9AA8] hover:text-white transition-colors"
+                    >
+                      {expandedPlans.free ? 'Show fewer features' : `Show all ${items.length} features`}
+                    </button>
+                  </div>
+                </div>
+                <a
+                  href="/"
+                  className="h-[42px] w-full rounded-full border border-white/[0.15] hover:bg-white/[0.06] text-white text-[13px] font-semibold flex items-center justify-center transition-colors"
+                >
+                  Start free in IDE
+                </a>
               </div>
-              <div>
-                <div className="text-[42px] font-semibold text-white tracking-tight">$0</div>
-                <p className="text-[13px] text-[#8A8A96] mt-1">
-                  Generous access forever. Zero credit card required.
-                </p>
-              </div>
-              <ul className="space-y-3 text-[13.5px] text-[#D4D6DE] pt-2">
-                {[
-                  'Full Frictioneer IDE + Unity 6 Bridge',
-                  'Unlimited BYOK (NVIDIA, Groq, Cloudflare, Gemini, Cohere, OpenRouter)',
-                  'Built-in Sculta 3D WASM modeling engine',
-                  'Aider + Cline + Cursor Context Harness',
-                  '1M monthly hosted free-model tokens',
-                  'Live viewport preview & C# verifier'
-                ].map((item) => (
-                  <li key={item} className="flex items-start gap-2.5">
-                    <Check className="w-4 h-4 text-[#5EEAD4] mt-0.5 shrink-0" />
-                    <span>{item}</span>
-                  </li>
-                ))}
-              </ul>
-            </div>
-            <a
-              href="/"
-              className="h-[42px] w-full rounded-full border border-white/[0.15] hover:bg-white/[0.06] text-white text-[13px] font-semibold flex items-center justify-center transition-colors"
-            >
-              Start free in IDE
-            </a>
-          </div>
+            )
+          })()}
 
           {/* PRO — $10/mo + 7-day free trial */}
-          <div className="rounded-[18px] bg-[#101c1b] border border-[#2B948B]/70 shadow-[0_0_50px_rgba(43,148,139,0.18)] p-7 flex flex-col justify-between gap-8 relative">
-            <div className="absolute -top-3 left-1/2 -translate-x-1/2 px-3 py-1 rounded-full bg-[#2B948B] text-[#071513] text-[10.5px] font-bold uppercase tracking-wider">
-              Most Popular · 7-Day Free Trial
-            </div>
-            <div className="space-y-5 pt-1">
-              <div className="flex items-center justify-between">
-                <span className="text-[12px] font-mono uppercase tracking-wider text-[#5EEAD4]">
-                  Pro
-                </span>
-                <span className="px-2.5 py-0.5 rounded-full text-[10.5px] font-semibold bg-[#2B948B]/20 text-[#5EEAD4]">
-                  Save with coupons
-                </span>
-              </div>
-              <div>
-                <div className="flex items-baseline gap-1.5">
-                  <span className="text-[42px] font-semibold text-white tracking-tight">$10</span>
-                  <span className="text-[14px] text-[#8E9E9C]">/ month</span>
+          {(() => {
+            const items = [
+              'Everything in Free, unlocked at higher limits',
+              '5M monthly hosted fast-model tokens',
+              'Real-time team sessions (View, Queue & Live Steer)',
+              'Unlimited BYOK with zero markup fees',
+              'Priority multi-agent routing & prompt caching',
+              'Coupon codes supported at Razorpay checkout',
+              'Auto-syncs instantly to your desktop IDE badge'
+            ]
+            const shown = expandedPlans.pro ? items : items.slice(0, 3)
+            return (
+              <div className="rounded-[18px] bg-[#101c1b] border border-[#2B948B]/70 shadow-[0_0_50px_rgba(43,148,139,0.18)] p-7 flex flex-col justify-between gap-8 relative">
+                <div className="absolute -top-3 left-1/2 -translate-x-1/2 px-3 py-1 rounded-full bg-[#2B948B] text-[#071513] text-[10.5px] font-bold uppercase tracking-wider">
+                  Most Popular · 7-Day Free Trial
                 </div>
-                <p className="text-[13px] text-[#9AC2BE] mt-1">
-                  Try free for 7 days. Cancel anytime — keeps Pro till cycle ends.
-                </p>
+                <div className="space-y-5 pt-1">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[12px] font-mono uppercase tracking-wider text-[#5EEAD4]">
+                      Pro
+                    </span>
+                    <span className="px-2.5 py-0.5 rounded-full text-[10.5px] font-semibold bg-[#2B948B]/20 text-[#5EEAD4]">
+                      Save with coupons
+                    </span>
+                  </div>
+                  <div>
+                    <div className="flex items-baseline gap-1.5">
+                      <span className="text-[42px] font-semibold text-white tracking-tight">$10</span>
+                      <span className="text-[14px] text-[#8E9E9C]">/ month</span>
+                    </div>
+                    <p className="text-[13px] text-[#9AC2BE] mt-1">
+                      Try free for 7 days. Cancel anytime — keeps Pro till cycle ends.
+                    </p>
+                  </div>
+                  <div className="space-y-3 pt-2">
+                    <ul className="space-y-3 text-[13.5px] text-[#E6F4F2]">
+                      {shown.map((item) => (
+                        <li key={item} className="flex items-start gap-2.5">
+                          <Check className="w-4 h-4 text-[#5EEAD4] mt-0.5 shrink-0" />
+                          <span>{item}</span>
+                        </li>
+                      ))}
+                    </ul>
+                    <button
+                      type="button"
+                      onClick={() => togglePlanExpand('pro')}
+                      className="text-[12px] font-medium text-[#5EEAD4] hover:text-white transition-colors"
+                    >
+                      {expandedPlans.pro ? 'Show fewer features' : `Show all ${items.length} features`}
+                    </button>
+                  </div>
+                </div>
+                <div className="space-y-2.5">
+                  <button
+                    type="button"
+                    onClick={() => openProCheckout(true)}
+                    className="h-[44px] w-full rounded-full bg-white hover:bg-[#e5e5eb] text-[#0a0a0b] text-[13px] font-semibold flex items-center justify-center gap-2 transition-colors"
+                  >
+                    <Sparkles className="w-4 h-4" />
+                    <span>Start 7-day free trial</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => openProCheckout(false)}
+                    className="h-[36px] w-full rounded-full text-[#5EEAD4] hover:bg-white/[0.05] text-[12px] font-medium transition-colors"
+                  >
+                    Or buy Pro now with a coupon
+                  </button>
+                </div>
               </div>
-              <ul className="space-y-3 text-[13.5px] text-[#E6F4F2] pt-2">
-                {[
-                  'Everything in Free, unlocked at higher limits',
-                  '5M monthly hosted fast-model tokens (sustainable cap)',
-                  'Unlimited BYOK with zero markup fees',
-                  'Real-time team sessions (View, Queue & Live Steer)',
-                  'Priority multi-agent routing & prompt caching',
-                  'Coupon codes supported at Razorpay checkout',
-                  'Auto-syncs instantly to your desktop IDE badge'
-                ].map((item) => (
-                  <li key={item} className="flex items-start gap-2.5">
-                    <Check className="w-4 h-4 text-[#5EEAD4] mt-0.5 shrink-0" />
-                    <span>{item}</span>
-                  </li>
-                ))}
-              </ul>
-            </div>
-            <div className="space-y-2.5">
-              <button
-                type="button"
-                onClick={() => openProCheckout(true)}
-                className="h-[44px] w-full rounded-full bg-white hover:bg-[#e5e5eb] text-[#0a0a0b] text-[13px] font-semibold flex items-center justify-center gap-2 transition-colors"
-              >
-                <Sparkles className="w-4 h-4" />
-                <span>Start 7-day free trial</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => openProCheckout(false)}
-                className="h-[36px] w-full rounded-full text-[#5EEAD4] hover:bg-white/[0.05] text-[12px] font-medium transition-colors"
-              >
-                Or buy Pro now with a coupon
-              </button>
-            </div>
-          </div>
+            )
+          })()}
 
           {/* ENTERPRISE / TEAMS */}
-          <div
-            id="enterprise"
-            className="rounded-[18px] bg-[#131314] border border-white/[0.09] p-7 flex flex-col justify-between gap-8"
-          >
-            <div className="space-y-5">
-              <div className="flex items-center justify-between">
-                <span className="text-[12px] font-mono uppercase tracking-wider text-[#C084FC]">
-                  Teams / Enterprise
-                </span>
-                <span className="px-2.5 py-0.5 rounded-full text-[10.5px] font-semibold bg-[#A855F7]/15 text-[#D8B4FE]">
-                  Studios
-                </span>
+          {(() => {
+            const items = [
+              'Everything in Pro for your whole studio',
+              'Custom hosted token pools & dedicated rate limits',
+              'Shared live collaboration workspaces & roles',
+              'Custom LoRA & orchestrator fine-tuning pipeline',
+              'Private VPC / zero-retention BYOK options',
+              'Direct founder & engineering Slack support'
+            ]
+            const shown = expandedPlans.teams ? items : items.slice(0, 3)
+            return (
+              <div
+                id="enterprise"
+                className="rounded-[18px] bg-[#131314] border border-white/[0.09] p-7 flex flex-col justify-between gap-8"
+              >
+                <div className="space-y-5">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[12px] font-mono uppercase tracking-wider text-[#C084FC]">
+                      Teams / Enterprise
+                    </span>
+                    <span className="px-2.5 py-0.5 rounded-full text-[10.5px] font-semibold bg-[#A855F7]/15 text-[#D8B4FE]">
+                      Studios
+                    </span>
+                  </div>
+                  <div>
+                    <div className="text-[42px] font-semibold text-white tracking-tight">Custom</div>
+                    <p className="text-[13px] text-[#8A8A96] mt-1">
+                      For game studios shipping multiplayer & AAA physics titles.
+                    </p>
+                  </div>
+                  <div className="space-y-3 pt-2">
+                    <ul className="space-y-3 text-[13.5px] text-[#D4D6DE]">
+                      {shown.map((item) => (
+                        <li key={item} className="flex items-start gap-2.5">
+                          <Check className="w-4 h-4 text-[#C084FC] mt-0.5 shrink-0" />
+                          <span>{item}</span>
+                        </li>
+                      ))}
+                    </ul>
+                    <button
+                      type="button"
+                      onClick={() => togglePlanExpand('teams')}
+                      className="text-[12px] font-medium text-[#C084FC] hover:text-white transition-colors"
+                    >
+                      {expandedPlans.teams ? 'Show fewer features' : `Show all ${items.length} features`}
+                    </button>
+                  </div>
+                </div>
+                <a
+                  href="mailto:support@frictioneer.app?subject=Frictioneer%20Enterprise%20%2F%20Teams"
+                  className="h-[42px] w-full rounded-full border border-[#A855F7]/40 hover:bg-[#A855F7]/10 text-[#E9D5FF] text-[13px] font-semibold flex items-center justify-center transition-colors"
+                >
+                  Contact Enterprise
+                </a>
               </div>
-              <div>
-                <div className="text-[42px] font-semibold text-white tracking-tight">Custom</div>
-                <p className="text-[13px] text-[#8A8A96] mt-1">
-                  For game studios shipping multiplayer & AAA physics titles.
-                </p>
-              </div>
-              <ul className="space-y-3 text-[13.5px] text-[#D4D6DE] pt-2">
-                {[
-                  'Everything in Pro for your whole studio',
-                  'Custom hosted token pools & dedicated rate limits',
-                  'Shared live collaboration workspaces & roles',
-                  'Custom LoRA & orchestrator fine-tuning pipeline',
-                  'Private VPC / zero-retention BYOK options',
-                  'Direct founder & engineering Slack support'
-                ].map((item) => (
-                  <li key={item} className="flex items-start gap-2.5">
-                    <Check className="w-4 h-4 text-[#C084FC] mt-0.5 shrink-0" />
-                    <span>{item}</span>
-                  </li>
-                ))}
-              </ul>
-            </div>
-            <a
-              href="mailto:support@frictioneer.app?subject=Frictioneer%20Enterprise%20%2F%20Teams"
-              className="h-[42px] w-full rounded-full border border-[#A855F7]/40 hover:bg-[#A855F7]/10 text-[#E9D5FF] text-[13px] font-semibold flex items-center justify-center transition-colors"
-            >
-              Contact Enterprise
-            </a>
-          </div>
-        </section>
-
-        {/* Fair Token Guarantee */}
-        <section className="max-w-[780px] mx-auto text-center space-y-3 pt-4 border-t border-white/[0.07]">
-          <div className="inline-flex items-center gap-2 text-[#5EEAD4] text-[12px] font-medium">
-            <ShieldCheck className="w-4 h-4" />
-            <span>Sustainable token economics — built so neither you nor we ever burn money</span>
-          </div>
-          <p className="text-[13px] text-[#848694] leading-relaxed">
-            Every Frictioneer plan runs our built-in Aider Repo Map, Cline stale-read pruning, and
-            Cursor log externalization automatically — cutting build token usage by up to 5×. Cancel
-            a monthly Pro subscription anytime and keep full Pro access until the end of your paid
-            cycle.
-          </p>
+            )
+          })()}
         </section>
       </main>
 
