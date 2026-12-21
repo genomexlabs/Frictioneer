@@ -13,7 +13,6 @@ import {
 } from 'firebase/auth'
 import { doc, getFirestore, serverTimestamp, setDoc } from 'firebase/firestore'
 import {
-  ArrowLeft,
   ArrowRight,
   Cpu,
   Gauge,
@@ -191,7 +190,6 @@ export const PricingPage: React.FC = () => {
 
   const proBaseUsd = billingCycle === 'yearly' ? 8 : 10
   const proBaseInr = billingCycle === 'yearly' ? 679 : 849
-  const teamsBaseUsd = billingCycle === 'yearly' ? 23 : 29
   const discountPct = appliedCoupon?.percentOff || 0
   const finalUsd = Number((proBaseUsd * (1 - discountPct / 100)).toFixed(2))
   const finalInr = Math.round(proBaseInr * (1 - discountPct / 100))
@@ -302,15 +300,8 @@ export const PricingPage: React.FC = () => {
           </a>
 
           <div className="flex items-center gap-3">
-            <a
-              href="/"
-              className="text-[12.5px] text-[#9A9AA8] hover:text-white inline-flex items-center gap-1.5 transition-colors"
-            >
-              <ArrowLeft className="w-3.5 h-3.5" />
-              <span>Home</span>
-            </a>
             {user ? (
-              <div className="flex items-center gap-2 pl-3 border-l border-white/[0.1]">
+              <div className="flex items-center gap-2">
                 <span className="text-[12px] text-[#C8CAD2] hidden sm:inline truncate max-w-[150px]">
                   {user.displayName || user.email}
                 </span>
@@ -465,8 +456,9 @@ export const PricingPage: React.FC = () => {
             </ul>
           </div>
 
-          {/* Card 3: TEAMS / GROWTH (Rich bottom-up silver/graphite glow!) */}
+          {/* Card 3: ENTERPRISE (Rich bottom-up silver/graphite glow!) */}
           <div
+            id="enterprise"
             className="rounded-[20px] border border-white/[0.12] p-7 flex flex-col gap-6 relative overflow-hidden"
             style={{
               background:
@@ -475,31 +467,19 @@ export const PricingPage: React.FC = () => {
           >
             <div className="space-y-4">
               <div className="text-[11px] font-mono tracking-[0.14em] uppercase text-[#8A8E9A]">
-                // FRICTIONEER <span className="text-white font-semibold">TEAMS</span>
+                // FRICTIONEER <span className="text-white font-semibold">ENTERPRISE</span>
               </div>
-              <div className="flex items-baseline gap-2 leading-none">
-                <CountUp
-                  from={0}
-                  to={teamsBaseUsd}
-                  mode="roll"
-                  easing="spring"
-                  prefix="$"
-                  duration={0.85}
-                  trigger="load"
-                  replayOnHover
-                  className="text-[44px] font-medium text-white tracking-[-0.03em]"
-                />
-                <span className="text-[11px] font-mono tracking-[0.12em] uppercase text-[#9AA0AE]">
-                  // MONTH
-                </span>
+              <div className="text-[44px] font-medium text-white tracking-[-0.03em] leading-none">
+                Custom
               </div>
             </div>
 
             <a
-              href="mailto:support@frictioneer.app?subject=Frictioneer%20Teams%20Plan"
-              className="h-[42px] w-full rounded-full bg-white hover:bg-[#ECEEF2] text-[#0A0B0E] text-[13px] font-semibold flex items-center justify-center transition-colors"
+              href="mailto:support@frictioneer.app?subject=Frictioneer%20Enterprise"
+              className="h-[42px] w-full rounded-full bg-white hover:bg-[#ECEEF2] text-[#0A0B0E] text-[13px] font-semibold flex items-center justify-center gap-1 transition-colors"
             >
-              Start with Teams
+              <span>Contact us</span>
+              <ArrowRight className="w-3.5 h-3.5" />
             </a>
 
             <div className="flex items-center gap-3 text-[10px] font-mono tracking-[0.14em] uppercase text-[#9EA2AE]">
@@ -509,54 +489,13 @@ export const PricingPage: React.FC = () => {
             </div>
 
             <ul className="space-y-3.5">
-              <FeatureRow icon={<Sparkles className="w-4 h-4" />} label="15M shared studio tokens" />
-              <FeatureRow icon={<Users className="w-4 h-4" />} label="Cross-team collaboration" />
-              <FeatureRow icon={<Workflow className="w-4 h-4" />} label="Unlimited shared workflows" />
-              <FeatureRow icon={<Lock className="w-4 h-4" />} label="Role-based permissions" />
-              <FeatureRow icon={<KeyRound className="w-4 h-4" />} label="Shared team BYOK vaults" />
-              <FeatureRow icon={<Cpu className="w-4 h-4" />} label="API & CI build access" />
-              <FeatureRow icon={<Headphones className="w-4 h-4" />} label="Dedicated onboarding" />
-            </ul>
-          </div>
-        </div>
-
-        {/* Full-Width Horizontal Enterprise Banner Card */}
-        <div
-          id="enterprise"
-          className="rounded-[20px] border border-white/[0.08] p-7 md:p-8 grid grid-cols-1 lg:grid-cols-[290px_1fr] gap-8 items-center"
-          style={{
-            background:
-              'radial-gradient(circle at 12% 20%, rgba(255,255,255,0.03), transparent 50%), #0D0E12'
-          }}
-        >
-          <div className="space-y-4">
-            <div className="text-[11px] font-mono tracking-[0.14em] uppercase text-[#7E8391]">
-              // FRICTIONEER <span className="text-[#E4E7EE]">ENTERPRISE</span>
-            </div>
-            <div className="text-[42px] font-medium text-white tracking-[-0.03em] leading-none">
-              Custom
-            </div>
-            <a
-              href="mailto:support@frictioneer.app?subject=Frictioneer%20Enterprise"
-              className="h-[42px] w-full max-w-[230px] rounded-full bg-gradient-to-b from-[#4AC8FF] to-[#1FA0EE] hover:brightness-110 text-white text-[13px] font-semibold flex items-center justify-center gap-1 shadow-[0_8px_24px_rgba(45,180,255,0.28)] transition-all"
-            >
-              <span>Contact us</span>
-              <ArrowRight className="w-3.5 h-3.5" />
-            </a>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-10 gap-y-3.5">
-            <ul className="space-y-3.5">
               <FeatureRow icon={<Shield className="w-4 h-4" />} label="Enterprise-grade security" />
               <FeatureRow icon={<Lock className="w-4 h-4" />} label="Zero-retention BYOK controls" />
               <FeatureRow icon={<Workflow className="w-4 h-4" />} label="Custom Unity / Blender pipelines" />
-              <FeatureRow icon={<Users className="w-4 h-4" />} label="Dedicated success manager" />
-            </ul>
-            <ul className="space-y-3.5">
-              <FeatureRow icon={<Headphones className="w-4 h-4" />} label="SLA & priority support" />
               <FeatureRow icon={<Layers className="w-4 h-4" />} label="Custom LoRA & orchestrator" />
-              <FeatureRow icon={<Cpu className="w-4 h-4" />} label="Private VPC deployment options" />
-              <FeatureRow icon={<Sparkles className="w-4 h-4" />} label="Custom studio features" />
+              <FeatureRow icon={<Cpu className="w-4 h-4" />} label="Private VPC deployment" />
+              <FeatureRow icon={<Users className="w-4 h-4" />} label="Dedicated success manager" />
+              <FeatureRow icon={<Headphones className="w-4 h-4" />} label="SLA & priority support" />
             </ul>
           </div>
         </div>
