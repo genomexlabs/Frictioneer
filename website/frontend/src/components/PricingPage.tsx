@@ -33,6 +33,7 @@ import {
   GitBranch
 } from 'lucide-react'
 import HalftoneWordmarkFooter from './ui/halftone-wordmark-footer'
+import CountUp from './ui/CountUp'
 
 const firebaseConfig = {
   apiKey: 'AIzaSyAv834fADkP-kqIA5EpJ-Y940bpM8hAQtw',
@@ -421,9 +422,17 @@ export const PricingPage: React.FC = () => {
                 // FRICTIONEER <span className="text-white font-semibold">PRO</span>
               </div>
               <div className="flex items-baseline gap-2 leading-none">
-                <span className="text-[44px] font-medium text-white tracking-[-0.03em]">
-                  ${proBaseUsd}
-                </span>
+                <CountUp
+                  from={0}
+                  to={proBaseUsd}
+                  mode="roll"
+                  easing="spring"
+                  prefix="$"
+                  duration={0.85}
+                  trigger="load"
+                  replayOnHover
+                  className="text-[44px] font-medium text-white tracking-[-0.03em]"
+                />
                 <span className="text-[11px] font-mono tracking-[0.12em] uppercase text-[#9AA9BC]">
                   // MONTH
                 </span>
@@ -469,9 +478,17 @@ export const PricingPage: React.FC = () => {
                 // FRICTIONEER <span className="text-white font-semibold">TEAMS</span>
               </div>
               <div className="flex items-baseline gap-2 leading-none">
-                <span className="text-[44px] font-medium text-white tracking-[-0.03em]">
-                  ${teamsBaseUsd}
-                </span>
+                <CountUp
+                  from={0}
+                  to={teamsBaseUsd}
+                  mode="roll"
+                  easing="spring"
+                  prefix="$"
+                  duration={0.85}
+                  trigger="load"
+                  replayOnHover
+                  className="text-[44px] font-medium text-white tracking-[-0.03em]"
+                />
                 <span className="text-[11px] font-mono tracking-[0.12em] uppercase text-[#9AA0AE]">
                   // MONTH
                 </span>
