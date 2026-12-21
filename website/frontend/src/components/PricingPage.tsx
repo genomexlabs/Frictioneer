@@ -29,7 +29,9 @@ import {
   X,
   Zap,
   Box,
-  GitBranch
+  GitBranch,
+  Check,
+  ChevronDown
 } from 'lucide-react'
 import HalftoneWordmarkFooter from './ui/halftone-wordmark-footer'
 import CountUp from './ui/CountUp'
@@ -109,6 +111,8 @@ export const PricingPage: React.FC = () => {
   const [checkoutBusy, setCheckoutBusy] = useState(false)
   const [checkoutSuccess, setCheckoutSuccess] = useState<string | null>(null)
   const [checkoutError, setCheckoutError] = useState<string | null>(null)
+  const [showAllCompare, setShowAllCompare] = useState(false)
+  const [openFaqIdx, setOpenFaqIdx] = useState<number | null>(0)
 
   useEffect(() => {
     const wantsCheckout = new URLSearchParams(window.location.search).get('checkout') === 'pro'
@@ -435,14 +439,14 @@ export const PricingPage: React.FC = () => {
         </div>
       </header>
 
-      <main className="flex-1 max-w-[1060px] w-full mx-auto px-5 py-12 md:py-16 space-y-6">
+      <main className="flex-1 max-w-[1260px] w-full mx-auto px-6 py-14 md:py-20 space-y-20">
         {/* Centered Monthly / Yearly Toggle */}
-        <div className="flex justify-center pb-4">
+        <div className="flex justify-center">
           <div className="inline-flex items-center p-1 rounded-full bg-[#111318] border border-white/[0.08]">
             <button
               type="button"
               onClick={() => setBillingCycle('monthly')}
-              className={`h-[32px] px-5 rounded-full text-[12.5px] font-medium transition-colors ${
+              className={`h-[34px] px-6 rounded-full text-[13px] font-medium transition-colors ${
                 billingCycle === 'monthly'
                   ? 'bg-[#2C2F36] text-white'
                   : 'text-[#8C909C] hover:text-white'
@@ -453,37 +457,40 @@ export const PricingPage: React.FC = () => {
             <button
               type="button"
               onClick={() => setBillingCycle('yearly')}
-              className={`h-[32px] px-4 rounded-full text-[12.5px] font-medium inline-flex items-center gap-2 transition-colors ${
+              className={`h-[34px] px-5 rounded-full text-[13px] font-medium inline-flex items-center gap-2 transition-colors ${
                 billingCycle === 'yearly'
                   ? 'bg-[#2C2F36] text-white'
                   : 'text-[#8C909C] hover:text-white'
               }`}
             >
               <span>Yearly</span>
-              <span className="px-1.5 py-0.5 rounded-full bg-white/[0.1] text-[10px] font-mono text-[#D8DCE6]">
+              <span className="px-2 py-0.5 rounded-full bg-white/[0.1] text-[10.5px] font-mono text-[#D8DCE6]">
                 -20%
               </span>
             </button>
           </div>
         </div>
 
-        {/* 3 Tall Cards — exact dark / electric blue / silver gradient look */}
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 items-stretch">
+        {/* 3 Bigger, Spacious Gradient Cards */}
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-stretch">
           {/* Card 1: FREE */}
           <div
-            className="rounded-[20px] border border-white/[0.08] p-7 flex flex-col gap-6 relative overflow-hidden"
+            className="rounded-[24px] border border-white/[0.09] p-9 min-h-[540px] flex flex-col gap-7 relative overflow-hidden"
             style={{
               background:
-                'radial-gradient(circle at 20% 0%, rgba(255,255,255,0.03), transparent 45%), #0D0E12'
+                'radial-gradient(circle at 20% 0%, rgba(255,255,255,0.035), transparent 45%), #0D0E12'
             }}
           >
             <div className="space-y-4">
-              <div className="text-[11px] font-mono tracking-[0.14em] uppercase text-[#7E8391]">
+              <div className="text-[11.5px] font-mono tracking-[0.14em] uppercase text-[#7E8391]">
                 // FRICTIONEER <span className="text-[#CBD2DE]">FREE</span>
               </div>
-              <div className="text-[44px] font-medium text-white tracking-[-0.03em] leading-none">
+              <div className="text-[52px] font-medium text-white tracking-[-0.03em] leading-none">
                 Free
               </div>
+              <p className="text-[13.5px] text-[#8A8E9B]">
+                Auto-allotted to every new account. No card required.
+              </p>
             </div>
 
             {user && currentPlan === 'free' ? (
@@ -534,14 +541,14 @@ export const PricingPage: React.FC = () => {
 
           {/* Card 2: PRO (Rich bottom-up electric blue glow!) */}
           <div
-            className="rounded-[20px] border border-[#2DB4FF]/35 p-7 flex flex-col gap-6 relative overflow-hidden"
+            className="rounded-[24px] border border-[#2DB4FF]/40 p-9 min-h-[540px] flex flex-col gap-7 relative overflow-hidden"
             style={{
               background:
                 'radial-gradient(120% 85% at 50% 112%, #3CC4FF 0%, #0C7BD6 32%, #0A2542 62%, #0D0F14 92%)'
             }}
           >
             <div className="space-y-4">
-              <div className="text-[11px] font-mono tracking-[0.14em] uppercase text-[#8EA6C2]">
+              <div className="text-[11.5px] font-mono tracking-[0.14em] uppercase text-[#8EA6C2]">
                 // FRICTIONEER <span className="text-white font-semibold">PRO</span>
               </div>
               <div className="flex items-baseline gap-2 leading-none">
@@ -554,12 +561,15 @@ export const PricingPage: React.FC = () => {
                   duration={0.85}
                   trigger="load"
                   replayOnHover
-                  className="text-[44px] font-medium text-white tracking-[-0.03em]"
+                  className="text-[52px] font-medium text-white tracking-[-0.03em]"
                 />
-                <span className="text-[11px] font-mono tracking-[0.12em] uppercase text-[#9AA9BC]">
+                <span className="text-[11.5px] font-mono tracking-[0.12em] uppercase text-[#9AA9BC]">
                   // MONTH
                 </span>
               </div>
+              <p className="text-[13.5px] text-[#A9C2DB]">
+                7-day free trial included. Cancel anytime till cycle end.
+              </p>
             </div>
 
             {user && currentPlan === 'pro' ? (
@@ -601,19 +611,22 @@ export const PricingPage: React.FC = () => {
           {/* Card 3: ENTERPRISE (Rich bottom-up silver/graphite glow!) */}
           <div
             id="enterprise"
-            className="rounded-[20px] border border-white/[0.12] p-7 flex flex-col gap-6 relative overflow-hidden"
+            className="rounded-[24px] border border-white/[0.14] p-9 min-h-[540px] flex flex-col gap-7 relative overflow-hidden"
             style={{
               background:
                 'radial-gradient(120% 85% at 50% 112%, #6E717A 0%, #31343B 35%, #16181D 68%, #0D0E12 94%)'
             }}
           >
             <div className="space-y-4">
-              <div className="text-[11px] font-mono tracking-[0.14em] uppercase text-[#8A8E9A]">
+              <div className="text-[11.5px] font-mono tracking-[0.14em] uppercase text-[#8A8E9A]">
                 // FRICTIONEER <span className="text-white font-semibold">ENTERPRISE</span>
               </div>
-              <div className="text-[44px] font-medium text-white tracking-[-0.03em] leading-none">
+              <div className="text-[52px] font-medium text-white tracking-[-0.03em] leading-none">
                 Custom
               </div>
+              <p className="text-[13.5px] text-[#A6AAB6]">
+                Tailored limits, security, and dedicated pipelines for studios.
+              </p>
             </div>
 
             {user && currentPlan === 'teams' ? (
@@ -651,6 +664,175 @@ export const PricingPage: React.FC = () => {
             </ul>
           </div>
         </div>
+
+        {/* Clean Comparison Matrix Table (inspired by modern dark SaaS matrix) */}
+        <section className="space-y-6 pt-6">
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[680px] text-left border-collapse">
+              <thead>
+                <tr className="border-b border-white/[0.08]">
+                  <th className="py-5 text-[13px] font-medium text-[#7E828E] w-[46%]">Features</th>
+                  <th className="py-5 text-center w-[18%]">
+                    <div className="text-[14px] font-semibold text-white">Free</div>
+                    <div className="text-[12px] text-[#8E929E] font-mono mt-0.5">$0 /month</div>
+                  </th>
+                  <th className="py-5 text-center w-[18%]">
+                    <div className="text-[14px] font-semibold text-white">Pro</div>
+                    <div className="text-[12px] text-[#4AC8FF] font-mono mt-0.5">
+                      ${proBaseUsd} /month
+                    </div>
+                  </th>
+                  <th className="py-5 text-center w-[18%]">
+                    <div className="text-[14px] font-semibold text-white">Enterprise</div>
+                    <div className="text-[12px] text-[#8E929E] font-mono mt-0.5">Custom</div>
+                  </th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-white/[0.06] text-[13.5px]">
+                {[
+                  { label: 'Monthly hosted tokens', free: '1M', pro: '5M', ent: 'Custom' },
+                  { label: 'Unlimited BYOK API keys', free: true, pro: true, ent: true },
+                  { label: 'Sculta 3D WASM modeling engine', free: true, pro: true, ent: true },
+                  { label: 'Unity 6 Bridge & Auto-Scene Builder', free: true, pro: true, ent: true },
+                  { label: 'Context Harness (1K Repo Map + Pruning)', free: true, pro: true, ent: true },
+                  { label: 'Real-time shared sessions (Queue & Steer)', free: 'Limited', pro: true, ent: true },
+                  { label: '7-day free trial & coupon codes', free: false, pro: true, ent: true },
+                  { label: 'Priority multi-agent routing', free: false, pro: true, ent: true },
+                  { label: 'Custom LoRA & orchestrator training', free: false, pro: false, ent: true },
+                  { label: 'SSO / SCIM & private VPC deployment', free: false, pro: false, ent: true },
+                  { label: 'Dedicated success manager & SLA', free: false, pro: false, ent: true }
+                ]
+                  .slice(0, showAllCompare ? 11 : 6)
+                  .map((row) => (
+                    <tr key={row.label} className="hover:bg-white/[0.02] transition-colors">
+                      <td className="py-4 text-[#D8DCE6]">{row.label}</td>
+                      {([row.free, row.pro, row.ent] as Array<boolean | string>).map((val, i) => (
+                        <td key={i} className="py-4 text-center">
+                          {val === true ? (
+                            <Check className="w-4 h-4 text-white mx-auto" />
+                          ) : val === false ? (
+                            <span className="inline-block w-1.5 h-1.5 rounded-full bg-white/[0.2]" />
+                          ) : (
+                            <span className="text-[12.5px] font-medium text-[#A6AAB6]">{val}</span>
+                          )}
+                        </td>
+                      ))}
+                    </tr>
+                  ))}
+              </tbody>
+            </table>
+          </div>
+          <div className="flex justify-center pt-2">
+            <button
+              type="button"
+              onClick={() => setShowAllCompare((v) => !v)}
+              className="h-[36px] px-5 rounded-full border border-white/[0.14] hover:bg-white/[0.06] text-[12.5px] font-medium text-[#D8DCE6] transition-colors"
+            >
+              {showAllCompare ? 'Show fewer rows' : 'Show all 11 rows'}
+            </button>
+          </div>
+        </section>
+
+        {/* Enterprise Hairline Section */}
+        <section className="pt-14 border-t border-white/[0.08] space-y-10">
+          <div className="flex flex-wrap items-start justify-between gap-6">
+            <div className="space-y-3 max-w-[600px]">
+              <div className="text-[12px] font-mono text-[#7E828E]">Enterprise</div>
+              <h2 className="text-[36px] sm:text-[42px] font-medium tracking-[-0.03em] text-white leading-tight">
+                Need a custom plan?
+              </h2>
+              <p className="text-[14.5px] text-[#8E929E] leading-relaxed">
+                Talk to our team about custom rate limits, dedicated infrastructure, SSO, compliance
+                requirements, and volume pricing for your game studio.
+              </p>
+            </div>
+            <a
+              href="mailto:support@frictioneer.app?subject=Frictioneer%20Enterprise"
+              className="text-[13.5px] font-medium text-white hover:text-[#4AC8FF] inline-flex items-center gap-1.5 pt-2 transition-colors"
+            >
+              <span>Contact Sales</span>
+              <ArrowRight className="w-4 h-4" />
+            </a>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-6">
+            {[
+              { title: 'Custom rate limits', desc: 'Tailored throughput for your studio builds.' },
+              { title: 'Dedicated support', desc: 'Named engineering team and onboarding.' },
+              { title: 'SSO & SCIM', desc: 'Bring your studio identity provider.' },
+              { title: 'Data residency', desc: 'Control where your project data lives.' },
+              { title: 'Volume pricing', desc: 'Custom discounts as your team scales.' }
+            ].map((item) => (
+              <div key={item.title} className="pt-4 border-t border-white/[0.1] space-y-1.5">
+                <div className="text-[14px] font-semibold text-white">{item.title}</div>
+                <div className="text-[12.5px] text-[#8A8E9B] leading-relaxed">{item.desc}</div>
+              </div>
+            ))}
+          </div>
+        </section>
+
+        {/* Frequently Asked Questions */}
+        <section className="pt-14 border-t border-white/[0.08] space-y-8">
+          <div className="flex flex-wrap items-center justify-between gap-4">
+            <div className="space-y-1.5">
+              <div className="text-[12px] font-mono text-[#7E828E]">FAQ</div>
+              <h2 className="text-[34px] sm:text-[40px] font-medium tracking-[-0.03em] text-white">
+                Frequently asked questions.
+              </h2>
+            </div>
+            <a
+              href="mailto:support@frictioneer.app"
+              className="text-[13px] font-medium text-[#C8CAD2] hover:text-white inline-flex items-center gap-1.5 transition-colors"
+            >
+              <span>Help center</span>
+              <ArrowRight className="w-3.5 h-3.5" />
+            </a>
+          </div>
+
+          <div className="divide-y divide-white/[0.08] border-t border-b border-white/[0.08]">
+            {[
+              {
+                q: 'What is the right plan for me?',
+                a: 'Start on Free if you want to build with your own BYOK keys or free-tier providers (NVIDIA NIM, Groq, Cloudflare, Gemini, Cohere). Upgrade to Pro ($10/mo) for 5M hosted fast-model tokens, priority routing, and real-time team steering.'
+              },
+              {
+                q: 'How does the 7-day free trial work?',
+                a: 'Activate Pro with $0 due today and get full Pro access for 7 days. If you cancel before the period ends, you keep Pro until the cycle closes and return cleanly to Free.'
+              },
+              {
+                q: 'What happens if a Razorpay payment fails or is cancelled?',
+                a: 'If a payment fails or you close the checkout window, the subscription is cancelled immediately and your account stays on Free with zero charge.'
+              },
+              {
+                q: 'Do coupon codes work at checkout?',
+                a: 'Yes! Apply your coupon code right inside the Pro checkout modal (for example LAUNCH50 or FOUNDER20) and the discount applies before payment.'
+              }
+            ].map((faq, idx) => {
+              const open = openFaqIdx === idx
+              return (
+                <div key={faq.q}>
+                  <button
+                    type="button"
+                    onClick={() => setOpenFaqIdx(open ? null : idx)}
+                    className="w-full py-5 flex items-center justify-between gap-4 text-left text-[15px] font-medium text-[#F0F2F6] hover:text-white transition-colors"
+                  >
+                    <span>{faq.q}</span>
+                    <ChevronDown
+                      className={`w-4 h-4 text-[#8E929E] shrink-0 transition-transform duration-200 ${
+                        open ? 'rotate-180' : ''
+                      }`}
+                    />
+                  </button>
+                  {open && (
+                    <div className="pb-5 text-[13.5px] text-[#9A9EAA] leading-relaxed max-w-[760px]">
+                      {faq.a}
+                    </div>
+                  )}
+                </div>
+              )
+            })}
+          </div>
+        </section>
 
         {/* Clean footer disclaimer */}
         <p className="text-center text-[12px] text-[#7E828E] pt-2">
