@@ -11,7 +11,7 @@ import {
   onAuthStateChanged,
   type User
 } from 'firebase/auth'
-import { doc, getFirestore, serverTimestamp, setDoc } from 'firebase/firestore'
+import { doc, getFirestore, onSnapshot, serverTimestamp, setDoc } from 'firebase/firestore'
 import {
   ArrowRight,
   Cpu,
@@ -85,6 +85,9 @@ const FeatureRow: React.FC<{ icon: React.ReactNode; label: string }> = ({ icon, 
 
 export const PricingPage: React.FC = () => {
   const [user, setUser] = useState<User | null>(null)
+  const [currentPlan, setCurrentPlan] = useState<'free' | 'pro' | 'teams' | null>(null)
+  const [cancelAtPeriodEnd, setCancelAtPeriodEnd] = useState(false)
+  const [downgrading, setDowngrading] = useState(false)
   const [billingCycle, setBillingCycle] = useState<'monthly' | 'yearly'>('monthly')
   const [authModalOpen, setAuthModalOpen] = useState(false)
   const [checkoutOpen, setCheckoutOpen] = useState(false)
@@ -109,14 +112,80 @@ export const PricingPage: React.FC = () => {
 
   useEffect(() => {
     const wantsCheckout = new URLSearchParams(window.location.search).get('checkout') === 'pro'
-    return onAuthStateChanged(auth, (u) => {
+    let unsubPlan: (() => void) | undefined
+    const unsubAuth = onAuthStateChanged(auth, (u) => {
       setUser(u)
-      if (u && wantsCheckout) {
+      if (unsubPlan) {
+        unsubPlan()
+        unsubPlan = undefined
+      }
+      if (!u) {
+        setCurrentPlan(null)
+        setCancelAtPeriodEnd(false)
+        return
+      }
+      if (wantsCheckout) {
         setCheckoutOpen(true)
         window.history.replaceState({}, '', '/pricing')
       }
+      unsubPlan = onSnapshot(
+        doc(db, 'users', u.uid, 'billing', 'plan'),
+        (snap) => {
+          if (!snap.exists()) {
+            setCurrentPlan('free')
+            setCancelAtPeriodEnd(false)
+            return
+          }
+          const d = snap.data() as {
+            plan?: string
+            cancelAtPeriodEnd?: boolean
+            currentPeriodEndMs?: number | null
+          }
+          const expired =
+            Boolean(d.cancelAtPeriodEnd) &&
+            typeof d.currentPeriodEndMs === 'number' &&
+            Date.now() > d.currentPeriodEndMs
+          const resolved =
+            expired ? 'free' : d.plan === 'pro' || d.plan === 'teams' ? d.plan : 'free'
+          setCurrentPlan(resolved)
+          setCancelAtPeriodEnd(!expired && Boolean(d.cancelAtPeriodEnd))
+        },
+        () => setCurrentPlan('free')
+      )
     })
+    return () => {
+      unsubAuth()
+      if (unsubPlan) unsubPlan()
+    }
   }, [])
+
+  const handleDowngrade = async () => {
+    if (!user || downgrading) return
+    setDowngrading(true)
+    try {
+      const idToken = await user.getIdToken()
+      await fetch(`${BACKEND_URL}/api/v1/billing/cancel`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${idToken}`
+        }
+      }).catch(() => {})
+      await setDoc(
+        doc(db, 'users', user.uid, 'billing', 'plan'),
+        {
+          cancelAtPeriodEnd: true,
+          status: 'canceling',
+          updatedAtMs: Date.now(),
+          updatedAt: serverTimestamp()
+        },
+        { merge: true }
+      )
+      setCancelAtPeriodEnd(true)
+    } finally {
+      setDowngrading(false)
+    }
+  }
 
   const openProCheckout = (withTrial = true) => {
     setStartTrial(withTrial)
@@ -417,12 +486,35 @@ export const PricingPage: React.FC = () => {
               </div>
             </div>
 
-            <a
-              href="/"
-              className="h-[42px] w-full rounded-full bg-[#24262C] hover:bg-[#2F323B] border border-white/[0.08] text-white text-[13px] font-medium flex items-center justify-center transition-colors"
-            >
-              Start for free
-            </a>
+            {user && currentPlan === 'free' ? (
+              <button
+                type="button"
+                disabled
+                className="h-[42px] w-full rounded-full bg-[#1C1E24] border border-white/[0.1] text-[#9EA4B2] text-[13px] font-medium flex items-center justify-center cursor-default"
+              >
+                Current plan
+              </button>
+            ) : user && (currentPlan === 'pro' || currentPlan === 'teams') ? (
+              <button
+                type="button"
+                disabled={downgrading || cancelAtPeriodEnd}
+                onClick={handleDowngrade}
+                className="h-[42px] w-full rounded-full bg-[#24262C] hover:bg-[#322224] border border-white/[0.1] hover:border-[#EF4444]/40 text-[#E4E7EE] hover:text-[#FCA5A5] text-[13px] font-medium flex items-center justify-center transition-colors disabled:opacity-60"
+              >
+                {cancelAtPeriodEnd
+                  ? 'Downgrades at cycle end'
+                  : downgrading
+                  ? 'Scheduling…'
+                  : 'Downgrade'}
+              </button>
+            ) : (
+              <a
+                href="/login?next=/pricing"
+                className="h-[42px] w-full rounded-full bg-[#24262C] hover:bg-[#2F323B] border border-white/[0.08] text-white text-[13px] font-medium flex items-center justify-center transition-colors"
+              >
+                Start for free
+              </a>
+            )}
 
             <div className="flex items-center gap-3 text-[10px] font-mono tracking-[0.14em] uppercase text-[#7E8391]">
               <span className="flex-1 h-px bg-white/[0.08]" />
@@ -470,14 +562,24 @@ export const PricingPage: React.FC = () => {
               </div>
             </div>
 
-            <button
-              type="button"
-              onClick={() => openProCheckout(true)}
-              className="h-[42px] w-full rounded-full bg-gradient-to-b from-[#4AC8FF] to-[#1FA0EE] hover:brightness-110 text-white text-[13px] font-semibold flex items-center justify-center gap-1 shadow-[0_8px_24px_rgba(45,180,255,0.35)] transition-all"
-            >
-              <span>Start with Pro</span>
-              <ArrowRight className="w-3.5 h-3.5" />
-            </button>
+            {user && currentPlan === 'pro' ? (
+              <button
+                type="button"
+                disabled
+                className="h-[42px] w-full rounded-full bg-white/[0.14] border border-white/[0.25] text-white text-[13px] font-semibold flex items-center justify-center cursor-default"
+              >
+                {cancelAtPeriodEnd ? 'Current plan (ending)' : 'Current plan'}
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => openProCheckout(true)}
+                className="h-[42px] w-full rounded-full bg-gradient-to-b from-[#4AC8FF] to-[#1FA0EE] hover:brightness-110 text-white text-[13px] font-semibold flex items-center justify-center gap-1 shadow-[0_8px_24px_rgba(45,180,255,0.35)] transition-all"
+              >
+                <span>Start with Pro</span>
+                <ArrowRight className="w-3.5 h-3.5" />
+              </button>
+            )}
 
             <div className="flex items-center gap-3 text-[10px] font-mono tracking-[0.14em] uppercase text-[#9BB2CA]">
               <span className="flex-1 h-px bg-white/[0.15]" />
@@ -514,13 +616,23 @@ export const PricingPage: React.FC = () => {
               </div>
             </div>
 
-            <a
-              href="mailto:support@frictioneer.app?subject=Frictioneer%20Enterprise"
-              className="h-[42px] w-full rounded-full bg-white hover:bg-[#ECEEF2] text-[#0A0B0E] text-[13px] font-semibold flex items-center justify-center gap-1 transition-colors"
-            >
-              <span>Contact us</span>
-              <ArrowRight className="w-3.5 h-3.5" />
-            </a>
+            {user && currentPlan === 'teams' ? (
+              <button
+                type="button"
+                disabled
+                className="h-[42px] w-full rounded-full bg-white/[0.14] border border-white/[0.25] text-white text-[13px] font-semibold flex items-center justify-center cursor-default"
+              >
+                Current plan
+              </button>
+            ) : (
+              <a
+                href="mailto:support@frictioneer.app?subject=Frictioneer%20Enterprise"
+                className="h-[42px] w-full rounded-full bg-white hover:bg-[#ECEEF2] text-[#0A0B0E] text-[13px] font-semibold flex items-center justify-center gap-1 transition-colors"
+              >
+                <span>Contact us</span>
+                <ArrowRight className="w-3.5 h-3.5" />
+              </a>
+            )}
 
             <div className="flex items-center gap-3 text-[10px] font-mono tracking-[0.14em] uppercase text-[#9EA2AE]">
               <span className="flex-1 h-px bg-white/[0.15]" />
