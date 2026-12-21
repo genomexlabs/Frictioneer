@@ -427,6 +427,28 @@ export async function cancelUserBillingPlan(uid: string): Promise<void> {
   )
 }
 
+export async function renewUserBillingPlan(uid: string): Promise<UserBillingPlan> {
+  const ref = doc(db, 'users', uid, 'billing', 'plan')
+  const snap = await getDoc(ref)
+  const d = snap.exists() ? (snap.data() as Partial<UserBillingPlan>) : {}
+  const periodEnd =
+    typeof d.currentPeriodEndMs === 'number' && d.currentPeriodEndMs > Date.now()
+      ? d.currentPeriodEndMs
+      : Date.now() + 30 * 86_400_000
+  const updated: UserBillingPlan = {
+    plan: d.plan === 'teams' ? 'teams' : 'pro',
+    status: 'active',
+    cancelAtPeriodEnd: false,
+    trialEndsAtMs: d.trialEndsAtMs || null,
+    currentPeriodEndMs: periodEnd,
+    couponCode: d.couponCode || null,
+    monthlyTokenCap: d.plan === 'teams' ? 15_000_000 : 5_000_000,
+    updatedAtMs: Date.now()
+  }
+  await setDoc(ref, { ...updated, updatedAt: serverTimestamp() }, { merge: true })
+  return updated
+}
+
 export async function deleteThreadFromFirestore(uid: string, threadId: string): Promise<void> {
   if (!uid || !threadId) return
   await deleteDoc(doc(db, 'users', uid, 'threads', threadId))

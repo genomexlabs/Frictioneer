@@ -439,7 +439,7 @@ export const PricingPage: React.FC = () => {
         </div>
       </header>
 
-      <main className="flex-1 max-w-[1260px] w-full mx-auto px-6 py-14 md:py-20 space-y-20">
+      <main className="flex-1 max-w-[1260px] w-full mx-auto px-6 pt-7 pb-16 md:pt-8 md:pb-20 space-y-16">
         {/* Centered Monthly / Yearly Toggle */}
         <div className="flex justify-center">
           <div className="inline-flex items-center p-1 rounded-full bg-[#111318] border border-white/[0.08]">
@@ -639,7 +639,7 @@ export const PricingPage: React.FC = () => {
               </button>
             ) : (
               <a
-                href="mailto:support@frictioneer.app?subject=Frictioneer%20Enterprise"
+                href="mailto:admin@houdry.live?subject=Frictioneer%20Enterprise"
                 className="h-[42px] w-full rounded-full bg-white hover:bg-[#ECEEF2] text-[#0A0B0E] text-[13px] font-semibold flex items-center justify-center gap-1 transition-colors"
               >
                 <span>Contact us</span>
@@ -747,7 +747,7 @@ export const PricingPage: React.FC = () => {
               </p>
             </div>
             <a
-              href="mailto:support@frictioneer.app?subject=Frictioneer%20Enterprise"
+              href="mailto:admin@houdry.live?subject=Frictioneer%20Enterprise"
               className="text-[13.5px] font-medium text-white hover:text-[#4AC8FF] inline-flex items-center gap-1.5 pt-2 transition-colors"
             >
               <span>Contact Sales</span>
@@ -781,7 +781,7 @@ export const PricingPage: React.FC = () => {
               </h2>
             </div>
             <a
-              href="mailto:support@frictioneer.app"
+              href="mailto:admin@houdry.live"
               className="text-[13px] font-medium text-[#C8CAD2] hover:text-white inline-flex items-center gap-1.5 transition-colors"
             >
               <span>Help center</span>

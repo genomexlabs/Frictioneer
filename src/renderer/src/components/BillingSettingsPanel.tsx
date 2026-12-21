@@ -1,7 +1,7 @@
-import React, { useMemo, useState } from 'react'
-import { ArrowUpRight, Check, CreditCard, ShieldCheck, Sparkles } from 'lucide-react'
+import React, { useCallback, useEffect, useMemo, useState } from 'react'
+import { ArrowUpRight, Check, CreditCard, RefreshCw, ShieldCheck, Sparkles } from 'lucide-react'
 import { useStudioStore } from '../store/useStudioStore'
-import { cancelUserBillingPlan } from '../lib/firebase'
+import { cancelUserBillingPlan, ensureUserBillingPlan, renewUserBillingPlan } from '../lib/firebase'
 import { getBackendUrl } from '../lib/backendClient'
 
 const PRICING_URL = import.meta.env.VITE_PRICING_URL || 'https://frictioneer.vercel.app/pricing'
@@ -24,7 +24,50 @@ function formatDate(ms?: number | null): string {
 export const BillingSettingsPanel: React.FC = () => {
   const { authUser, billingPlan, threads } = useStudioStore()
   const [canceling, setCanceling] = useState(false)
+  const [refreshing, setRefreshing] = useState(false)
   const [msg, setMsg] = useState<string | null>(null)
+
+  const refreshPlanStatus = useCallback(
+    async (silent = false) => {
+      if (!authUser?.uid) {
+        if (!silent) setMsg('Sign in first to sync your subscription status.')
+        return
+      }
+      if (!silent) setRefreshing(true)
+      try {
+        const fresh = await ensureUserBillingPlan(authUser.uid)
+        useStudioStore.setState({ billingPlan: fresh })
+        if (!silent) {
+          const label =
+            fresh.plan === 'teams'
+              ? 'Enterprise / Teams'
+              : fresh.plan === 'pro'
+              ? fresh.status === 'trialing'
+                ? 'Pro (7-day trial)'
+                : fresh.cancelAtPeriodEnd
+                ? 'Pro (cancels at cycle end)'
+                : 'Pro (Active)'
+              : 'Free'
+          setMsg(`Synced: ${label}`)
+        }
+      } catch {
+        if (!silent) setMsg('Could not refresh plan right now. Check your connection.')
+      } finally {
+        if (!silent) setRefreshing(false)
+      }
+    },
+    [authUser?.uid]
+  )
+
+  // Auto-sync subscription status whenever user switches back to Frictioneer from browser checkout
+  useEffect(() => {
+    refreshPlanStatus(true)
+    const onFocus = () => {
+      refreshPlanStatus(true)
+    }
+    window.addEventListener('focus', onFocus)
+    return () => window.removeEventListener('focus', onFocus)
+  }, [refreshPlanStatus])
 
   const plan = billingPlan?.plan || 'free'
   const status = billingPlan?.status || 'active'
@@ -38,6 +81,21 @@ export const BillingSettingsPanel: React.FC = () => {
 
   const handleOpenPricing = (anchor = '') => {
     window.open(`${PRICING_URL}${anchor}`, '_blank', 'noopener,noreferrer')
+  }
+
+  const handleRenewPlan = async () => {
+    if (!authUser?.uid || canceling) return
+    setCanceling(true)
+    setMsg(null)
+    try {
+      const renewed = await renewUserBillingPlan(authUser.uid)
+      useStudioStore.setState({ billingPlan: renewed })
+      setMsg(`Subscription renewed! Pro remains active through ${formatDate(renewed.currentPeriodEndMs)}.`)
+    } catch {
+      setMsg('Could not renew subscription right now. Please try again.')
+    } finally {
+      setCanceling(false)
+    }
   }
 
   const handleCancelPlan = async () => {
@@ -120,6 +178,15 @@ export const BillingSettingsPanel: React.FC = () => {
           </div>
 
           <div className="flex flex-wrap items-center gap-3">
+            <button
+              type="button"
+              disabled={refreshing}
+              onClick={() => refreshPlanStatus(false)}
+              className="h-[36px] px-3.5 rounded-full border border-white/[0.14] hover:bg-white/[0.06] text-[#E8E9EF] text-[12.5px] font-medium inline-flex items-center gap-1.5 transition-colors disabled:opacity-60"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin' : ''}`} />
+              <span>{refreshing ? 'Checking…' : 'Refresh status'}</span>
+            </button>
             {plan === 'free' && (
               <button
                 type="button"
@@ -139,6 +206,16 @@ export const BillingSettingsPanel: React.FC = () => {
                 className="h-[36px] px-4 rounded-full border border-[#EF4444]/35 hover:bg-[#EF4444]/10 text-[#F87171] text-[12.5px] font-medium transition-colors"
               >
                 {canceling ? 'Canceling…' : 'Cancel monthly plan'}
+              </button>
+            )}
+            {plan === 'pro' && billingPlan?.cancelAtPeriodEnd && (
+              <button
+                type="button"
+                disabled={canceling}
+                onClick={handleRenewPlan}
+                className="h-[36px] px-4 rounded-full bg-[#2B948B] hover:bg-[#35a99f] text-[#071513] text-[12.5px] font-semibold transition-colors"
+              >
+                {canceling ? 'Renewing…' : 'Renew subscription'}
               </button>
             )}
             <button
