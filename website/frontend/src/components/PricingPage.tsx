@@ -12,7 +12,26 @@ import {
   type User
 } from 'firebase/auth'
 import { doc, getFirestore, serverTimestamp, setDoc } from 'firebase/firestore'
-import { Check, X, Sparkles, Tag, ArrowLeft, LogOut } from 'lucide-react'
+import {
+  ArrowLeft,
+  ArrowRight,
+  Cpu,
+  Gauge,
+  Headphones,
+  KeyRound,
+  Layers,
+  Lock,
+  LogOut,
+  Shield,
+  Sparkles,
+  Tag,
+  Users,
+  Workflow,
+  X,
+  Zap,
+  Box,
+  GitBranch
+} from 'lucide-react'
 import HalftoneWordmarkFooter from './ui/halftone-wordmark-footer'
 
 const firebaseConfig = {
@@ -28,7 +47,10 @@ const fbApp = getApps().length > 0 ? getApps()[0] : initializeApp(firebaseConfig
 const auth = getAuth(fbApp)
 const db = getFirestore(fbApp)
 
-const BACKEND_URL = (import.meta.env.VITE_BACKEND_URL || 'https://frictioneer.onrender.com').replace(/\/+$/, '')
+const BACKEND_URL = (import.meta.env.VITE_BACKEND_URL || 'https://frictioneer.onrender.com').replace(
+  /\/+$/,
+  ''
+)
 
 const LOCAL_TEST_COUPONS: Record<string, { percentOff: number; label: string }> = {
   LAUNCH50: { percentOff: 50, label: '50% off launch coupon' },
@@ -54,8 +76,16 @@ function loadRazorpayScript(): Promise<boolean> {
   })
 }
 
+const FeatureRow: React.FC<{ icon: React.ReactNode; label: string }> = ({ icon, label }) => (
+  <li className="flex items-center gap-2.5 text-[13px] text-[#E4E7EE]">
+    <span className="text-[#CBD5E1]/85 shrink-0">{icon}</span>
+    <span>{label}</span>
+  </li>
+)
+
 export const PricingPage: React.FC = () => {
   const [user, setUser] = useState<User | null>(null)
+  const [billingCycle, setBillingCycle] = useState<'monthly' | 'yearly'>('monthly')
   const [authModalOpen, setAuthModalOpen] = useState(false)
   const [checkoutOpen, setCheckoutOpen] = useState(false)
   const [email, setEmail] = useState('')
@@ -76,13 +106,6 @@ export const PricingPage: React.FC = () => {
   const [checkoutBusy, setCheckoutBusy] = useState(false)
   const [checkoutSuccess, setCheckoutSuccess] = useState<string | null>(null)
   const [checkoutError, setCheckoutError] = useState<string | null>(null)
-  const [expandedPlans, setExpandedPlans] = useState<{ free: boolean; pro: boolean; teams: boolean }>({
-    free: false,
-    pro: false,
-    teams: false
-  })
-  const togglePlanExpand = (key: 'free' | 'pro' | 'teams') =>
-    setExpandedPlans((prev) => ({ ...prev, [key]: !prev[key] }))
 
   useEffect(() => {
     return onAuthStateChanged(auth, (u) => {
@@ -152,7 +175,7 @@ export const PricingPage: React.FC = () => {
         return
       }
     } catch {
-      // fall back to built-in test coupons if backend offline
+      // fall back to built-in test coupons if backend unreachable
     }
     const local = LOCAL_TEST_COUPONS[code]
     if (local) {
@@ -164,9 +187,12 @@ export const PricingPage: React.FC = () => {
     }
   }
 
+  const proBaseUsd = billingCycle === 'yearly' ? 8 : 10
+  const proBaseInr = billingCycle === 'yearly' ? 679 : 849
+  const teamsBaseUsd = billingCycle === 'yearly' ? 23 : 29
   const discountPct = appliedCoupon?.percentOff || 0
-  const finalUsd = Number((10 * (1 - discountPct / 100)).toFixed(2))
-  const finalInr = Math.round(849 * (1 - discountPct / 100))
+  const finalUsd = Number((proBaseUsd * (1 - discountPct / 100)).toFixed(2))
+  const finalInr = Math.round(proBaseInr * (1 - discountPct / 100))
 
   const handleCompletePurchase = async () => {
     if (!user || checkoutBusy) return
@@ -227,11 +253,11 @@ export const PricingPage: React.FC = () => {
         currency: orderData.currency || 'INR',
         name: 'Frictioneer by Genome Labs',
         description: appliedCoupon
-          ? `Pro Plan ($10/mo · ${appliedCoupon.code} applied)`
-          : 'Pro Plan ($10/month)',
+          ? `Pro Plan ($${proBaseUsd}/mo · ${appliedCoupon.code} applied)`
+          : `Pro Plan ($${proBaseUsd}/month)`,
         order_id: orderData.orderId,
         prefill: { email: user.email || '', name: user.displayName || '' },
-        theme: { color: '#2B948B' },
+        theme: { color: '#2DB4FF' },
         handler: async (resp: Record<string, string>) => {
           try {
             const vRes = await fetch(`${BACKEND_URL}/api/v1/billing/verify-payment`, {
@@ -264,9 +290,9 @@ export const PricingPage: React.FC = () => {
   }
 
   return (
-    <div className="min-h-screen bg-[#0a0a0b] text-[#ececef] flex flex-col">
-      {/* Navbar matching landing page */}
-      <header className="sticky top-0 z-40 h-[62px] border-b border-white/[0.07] bg-[#0a0a0b]/85 backdrop-blur-md">
+    <div className="min-h-screen bg-[#060709] text-[#ececef] flex flex-col">
+      {/* Minimal Header */}
+      <header className="sticky top-0 z-40 h-[62px] border-b border-white/[0.06] bg-[#060709]/85 backdrop-blur-md">
         <div className="max-w-[1180px] mx-auto h-full px-5 flex items-center justify-between">
           <a href="/" className="flex items-center gap-2.5 text-white font-semibold tracking-tight">
             <img src="/logo.png" alt="Frictioneer" className="w-6 h-6 rounded-[6px]" />
@@ -279,7 +305,7 @@ export const PricingPage: React.FC = () => {
               className="text-[12.5px] text-[#9A9AA8] hover:text-white inline-flex items-center gap-1.5 transition-colors"
             >
               <ArrowLeft className="w-3.5 h-3.5" />
-              <span>Back to home</span>
+              <span>Home</span>
             </a>
             {user ? (
               <div className="flex items-center gap-2 pl-3 border-l border-white/[0.1]">
@@ -308,236 +334,225 @@ export const PricingPage: React.FC = () => {
         </div>
       </header>
 
-      <main className="flex-1 max-w-[1180px] w-full mx-auto px-5 py-16 md:py-24 space-y-16">
-        {/* Punchy Hero + Strikethrough Cards */}
-        <section className="text-center max-w-[960px] mx-auto space-y-8">
-          <h1 className="text-[40px] sm:text-[56px] font-semibold tracking-[-0.03em] leading-[1.05] text-white">
-            Ship 3D games.
-            <br />
-            <span className="font-poster text-[#5EEAD4]">Not API bills.</span>
-          </h1>
-
-          {/* Catchy red strikethrough lines in sleek cards */}
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-left pt-2">
-            <div className="rounded-[14px] bg-[#131314] border border-white/[0.08] p-5 space-y-1.5">
-              <div className="text-[13.5px] line-through decoration-[#EF4444] decoration-2 text-[#7E808E]">
-                Frontier model &ldquo;extra markup&rdquo; fee
-              </div>
-              <div className="text-[16px] text-white font-semibold">We&apos;re not those guys.</div>
-            </div>
-            <div className="rounded-[14px] bg-[#131314] border border-white/[0.08] p-5 space-y-1.5">
-              <div className="text-[13.5px] line-through decoration-[#EF4444] decoration-2 text-[#7E808E]">
-                Surprise 1M-token invoice overnight
-              </div>
-              <div className="text-[16px] text-[#5EEAD4] font-semibold">Seriously?</div>
-            </div>
-            <div className="rounded-[14px] bg-[#131314] border border-white/[0.08] p-5 space-y-1.5">
-              <div className="text-[13.5px] line-through decoration-[#EF4444] decoration-2 text-[#7E808E]">
-                Painful cancellation mazes
-              </div>
-              <div className="text-[16px] text-white font-semibold">
-                Cancel anytime. Keep Pro till month-end.
-              </div>
-            </div>
+      <main className="flex-1 max-w-[1060px] w-full mx-auto px-5 py-12 md:py-16 space-y-6">
+        {/* Centered Monthly / Yearly Toggle */}
+        <div className="flex justify-center pb-4">
+          <div className="inline-flex items-center p-1 rounded-full bg-[#111318] border border-white/[0.08]">
+            <button
+              type="button"
+              onClick={() => setBillingCycle('monthly')}
+              className={`h-[32px] px-5 rounded-full text-[12.5px] font-medium transition-colors ${
+                billingCycle === 'monthly'
+                  ? 'bg-[#2C2F36] text-white'
+                  : 'text-[#8C909C] hover:text-white'
+              }`}
+            >
+              Monthly
+            </button>
+            <button
+              type="button"
+              onClick={() => setBillingCycle('yearly')}
+              className={`h-[32px] px-4 rounded-full text-[12.5px] font-medium inline-flex items-center gap-2 transition-colors ${
+                billingCycle === 'yearly'
+                  ? 'bg-[#2C2F36] text-white'
+                  : 'text-[#8C909C] hover:text-white'
+              }`}
+            >
+              <span>Yearly</span>
+              <span className="px-1.5 py-0.5 rounded-full bg-white/[0.1] text-[10px] font-mono text-[#D8DCE6]">
+                -20%
+              </span>
+            </button>
           </div>
-        </section>
+        </div>
 
-        {/* 3 Pricing Tiers */}
-        <section className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-stretch">
-          {/* FREE */}
-          {(() => {
-            const items = [
-              'Full Frictioneer IDE + Unity 6 Bridge',
-              'Unlimited BYOK (NVIDIA, Groq, Cloudflare, Gemini, Cohere, OpenRouter)',
-              'Built-in Sculta 3D WASM modeling engine',
-              'Aider + Cline + Cursor Context Harness',
-              '1M monthly hosted free-model tokens',
-              'Live viewport preview & C# verifier'
-            ]
-            const shown = expandedPlans.free ? items : items.slice(0, 3)
-            return (
-              <div className="rounded-[18px] bg-[#131314] border border-white/[0.09] p-7 flex flex-col justify-between gap-8">
-                <div className="space-y-5">
-                  <div className="flex items-center justify-between">
-                    <span className="text-[12px] font-mono uppercase tracking-wider text-[#9A9AA8]">
-                      Free
-                    </span>
-                    <span className="px-2.5 py-0.5 rounded-full text-[10.5px] font-semibold bg-white/[0.06] text-[#C8CAD2]">
-                      Auto-allotted
-                    </span>
-                  </div>
-                  <div>
-                    <div className="text-[42px] font-semibold text-white tracking-tight">$0</div>
-                    <p className="text-[13px] text-[#8A8A96] mt-1">
-                      Generous access forever. Zero credit card required.
-                    </p>
-                  </div>
-                  <div className="space-y-3 pt-2">
-                    <ul className="space-y-3 text-[13.5px] text-[#D4D6DE]">
-                      {shown.map((item) => (
-                        <li key={item} className="flex items-start gap-2.5">
-                          <Check className="w-4 h-4 text-[#5EEAD4] mt-0.5 shrink-0" />
-                          <span>{item}</span>
-                        </li>
-                      ))}
-                    </ul>
-                    <button
-                      type="button"
-                      onClick={() => togglePlanExpand('free')}
-                      className="text-[12px] font-medium text-[#9A9AA8] hover:text-white transition-colors"
-                    >
-                      {expandedPlans.free ? 'Show fewer features' : `Show all ${items.length} features`}
-                    </button>
-                  </div>
-                </div>
-                <a
-                  href="/"
-                  className="h-[42px] w-full rounded-full border border-white/[0.15] hover:bg-white/[0.06] text-white text-[13px] font-semibold flex items-center justify-center transition-colors"
-                >
-                  Start free in IDE
-                </a>
+        {/* 3 Tall Cards — exact dark / electric blue / silver gradient look */}
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 items-stretch">
+          {/* Card 1: FREE */}
+          <div
+            className="rounded-[20px] border border-white/[0.08] p-7 flex flex-col gap-6 relative overflow-hidden"
+            style={{
+              background:
+                'radial-gradient(circle at 20% 0%, rgba(255,255,255,0.03), transparent 45%), #0D0E12'
+            }}
+          >
+            <div className="space-y-4">
+              <div className="text-[11px] font-mono tracking-[0.14em] uppercase text-[#7E8391]">
+                // FRICTIONEER <span className="text-[#CBD2DE]">FREE</span>
               </div>
-            )
-          })()}
+              <div className="text-[44px] font-medium text-white tracking-[-0.03em] leading-none">
+                Free
+              </div>
+            </div>
 
-          {/* PRO — $10/mo + 7-day free trial */}
-          {(() => {
-            const items = [
-              'Everything in Free, unlocked at higher limits',
-              '5M monthly hosted fast-model tokens',
-              'Real-time team sessions (View, Queue & Live Steer)',
-              'Unlimited BYOK with zero markup fees',
-              'Priority multi-agent routing & prompt caching',
-              'Coupon codes supported at Razorpay checkout',
-              'Auto-syncs instantly to your desktop IDE badge'
-            ]
-            const shown = expandedPlans.pro ? items : items.slice(0, 3)
-            return (
-              <div className="rounded-[18px] bg-[#101c1b] border border-[#2B948B]/70 shadow-[0_0_50px_rgba(43,148,139,0.18)] p-7 flex flex-col justify-between gap-8 relative">
-                <div className="absolute -top-3 left-1/2 -translate-x-1/2 px-3 py-1 rounded-full bg-[#2B948B] text-[#071513] text-[10.5px] font-bold uppercase tracking-wider">
-                  Most Popular · 7-Day Free Trial
-                </div>
-                <div className="space-y-5 pt-1">
-                  <div className="flex items-center justify-between">
-                    <span className="text-[12px] font-mono uppercase tracking-wider text-[#5EEAD4]">
-                      Pro
-                    </span>
-                    <span className="px-2.5 py-0.5 rounded-full text-[10.5px] font-semibold bg-[#2B948B]/20 text-[#5EEAD4]">
-                      Save with coupons
-                    </span>
-                  </div>
-                  <div>
-                    <div className="flex items-baseline gap-1.5">
-                      <span className="text-[42px] font-semibold text-white tracking-tight">$10</span>
-                      <span className="text-[14px] text-[#8E9E9C]">/ month</span>
-                    </div>
-                    <p className="text-[13px] text-[#9AC2BE] mt-1">
-                      Try free for 7 days. Cancel anytime — keeps Pro till cycle ends.
-                    </p>
-                  </div>
-                  <div className="space-y-3 pt-2">
-                    <ul className="space-y-3 text-[13.5px] text-[#E6F4F2]">
-                      {shown.map((item) => (
-                        <li key={item} className="flex items-start gap-2.5">
-                          <Check className="w-4 h-4 text-[#5EEAD4] mt-0.5 shrink-0" />
-                          <span>{item}</span>
-                        </li>
-                      ))}
-                    </ul>
-                    <button
-                      type="button"
-                      onClick={() => togglePlanExpand('pro')}
-                      className="text-[12px] font-medium text-[#5EEAD4] hover:text-white transition-colors"
-                    >
-                      {expandedPlans.pro ? 'Show fewer features' : `Show all ${items.length} features`}
-                    </button>
-                  </div>
-                </div>
-                <div className="space-y-2.5">
-                  <button
-                    type="button"
-                    onClick={() => openProCheckout(true)}
-                    className="h-[44px] w-full rounded-full bg-white hover:bg-[#e5e5eb] text-[#0a0a0b] text-[13px] font-semibold flex items-center justify-center gap-2 transition-colors"
-                  >
-                    <Sparkles className="w-4 h-4" />
-                    <span>Start 7-day free trial</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => openProCheckout(false)}
-                    className="h-[36px] w-full rounded-full text-[#5EEAD4] hover:bg-white/[0.05] text-[12px] font-medium transition-colors"
-                  >
-                    Or buy Pro now with a coupon
-                  </button>
-                </div>
-              </div>
-            )
-          })()}
+            <a
+              href="/"
+              className="h-[42px] w-full rounded-full bg-[#24262C] hover:bg-[#2F323B] border border-white/[0.08] text-white text-[13px] font-medium flex items-center justify-center transition-colors"
+            >
+              Start for free
+            </a>
 
-          {/* ENTERPRISE / TEAMS */}
-          {(() => {
-            const items = [
-              'Everything in Pro for your whole studio',
-              'Custom hosted token pools & dedicated rate limits',
-              'Shared live collaboration workspaces & roles',
-              'Custom LoRA & orchestrator fine-tuning pipeline',
-              'Private VPC / zero-retention BYOK options',
-              'Direct founder & engineering Slack support'
-            ]
-            const shown = expandedPlans.teams ? items : items.slice(0, 3)
-            return (
-              <div
-                id="enterprise"
-                className="rounded-[18px] bg-[#131314] border border-white/[0.09] p-7 flex flex-col justify-between gap-8"
-              >
-                <div className="space-y-5">
-                  <div className="flex items-center justify-between">
-                    <span className="text-[12px] font-mono uppercase tracking-wider text-[#C084FC]">
-                      Teams / Enterprise
-                    </span>
-                    <span className="px-2.5 py-0.5 rounded-full text-[10.5px] font-semibold bg-[#A855F7]/15 text-[#D8B4FE]">
-                      Studios
-                    </span>
-                  </div>
-                  <div>
-                    <div className="text-[42px] font-semibold text-white tracking-tight">Custom</div>
-                    <p className="text-[13px] text-[#8A8A96] mt-1">
-                      For game studios shipping multiplayer & AAA physics titles.
-                    </p>
-                  </div>
-                  <div className="space-y-3 pt-2">
-                    <ul className="space-y-3 text-[13.5px] text-[#D4D6DE]">
-                      {shown.map((item) => (
-                        <li key={item} className="flex items-start gap-2.5">
-                          <Check className="w-4 h-4 text-[#C084FC] mt-0.5 shrink-0" />
-                          <span>{item}</span>
-                        </li>
-                      ))}
-                    </ul>
-                    <button
-                      type="button"
-                      onClick={() => togglePlanExpand('teams')}
-                      className="text-[12px] font-medium text-[#C084FC] hover:text-white transition-colors"
-                    >
-                      {expandedPlans.teams ? 'Show fewer features' : `Show all ${items.length} features`}
-                    </button>
-                  </div>
-                </div>
-                <a
-                  href="mailto:support@frictioneer.app?subject=Frictioneer%20Enterprise%20%2F%20Teams"
-                  className="h-[42px] w-full rounded-full border border-[#A855F7]/40 hover:bg-[#A855F7]/10 text-[#E9D5FF] text-[13px] font-semibold flex items-center justify-center transition-colors"
-                >
-                  Contact Enterprise
-                </a>
+            <div className="flex items-center gap-3 text-[10px] font-mono tracking-[0.14em] uppercase text-[#7E8391]">
+              <span className="flex-1 h-px bg-white/[0.08]" />
+              <span>Free, forever:</span>
+              <span className="flex-1 h-px bg-white/[0.08]" />
+            </div>
+
+            <ul className="space-y-3.5">
+              <FeatureRow icon={<Box className="w-4 h-4" />} label="Full IDE + Unity 6 Bridge" />
+              <FeatureRow icon={<KeyRound className="w-4 h-4" />} label="Unlimited BYOK API keys" />
+              <FeatureRow icon={<Layers className="w-4 h-4" />} label="Built-in Sculta 3D WASM" />
+              <FeatureRow icon={<Workflow className="w-4 h-4" />} label="Context Harness (1K Map)" />
+              <FeatureRow icon={<Cpu className="w-4 h-4" />} label="1M hosted free-model tokens" />
+              <FeatureRow icon={<Headphones className="w-4 h-4" />} label="Community support" />
+            </ul>
+          </div>
+
+          {/* Card 2: PRO (Rich bottom-up electric blue glow!) */}
+          <div
+            className="rounded-[20px] border border-[#2DB4FF]/35 p-7 flex flex-col gap-6 relative overflow-hidden"
+            style={{
+              background:
+                'radial-gradient(120% 85% at 50% 112%, #3CC4FF 0%, #0C7BD6 32%, #0A2542 62%, #0D0F14 92%)'
+            }}
+          >
+            <div className="space-y-4">
+              <div className="text-[11px] font-mono tracking-[0.14em] uppercase text-[#8EA6C2]">
+                // FRICTIONEER <span className="text-white font-semibold">PRO</span>
               </div>
-            )
-          })()}
-        </section>
+              <div className="flex items-baseline gap-2 leading-none">
+                <span className="text-[44px] font-medium text-white tracking-[-0.03em]">
+                  ${proBaseUsd}
+                </span>
+                <span className="text-[11px] font-mono tracking-[0.12em] uppercase text-[#9AA9BC]">
+                  // MONTH
+                </span>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => openProCheckout(true)}
+              className="h-[42px] w-full rounded-full bg-gradient-to-b from-[#4AC8FF] to-[#1FA0EE] hover:brightness-110 text-white text-[13px] font-semibold flex items-center justify-center gap-1 shadow-[0_8px_24px_rgba(45,180,255,0.35)] transition-all"
+            >
+              <span>Start with Pro</span>
+              <ArrowRight className="w-3.5 h-3.5" />
+            </button>
+
+            <div className="flex items-center gap-3 text-[10px] font-mono tracking-[0.14em] uppercase text-[#9BB2CA]">
+              <span className="flex-1 h-px bg-white/[0.15]" />
+              <span>Everything in Free, plus:</span>
+              <span className="flex-1 h-px bg-white/[0.15]" />
+            </div>
+
+            <ul className="space-y-3.5">
+              <FeatureRow icon={<Sparkles className="w-4 h-4" />} label="7-day free trial included" />
+              <FeatureRow icon={<Gauge className="w-4 h-4" />} label="5M hosted fast-model tokens" />
+              <FeatureRow icon={<Users className="w-4 h-4" />} label="Live team rooms & steering" />
+              <FeatureRow icon={<Zap className="w-4 h-4" />} label="Priority multi-agent routing" />
+              <FeatureRow icon={<Tag className="w-4 h-4" />} label="Razorpay coupons supported" />
+              <FeatureRow icon={<GitBranch className="w-4 h-4" />} label="Cancel anytime till cycle end" />
+              <FeatureRow icon={<Headphones className="w-4 h-4" />} label="Priority support" />
+            </ul>
+          </div>
+
+          {/* Card 3: TEAMS / GROWTH (Rich bottom-up silver/graphite glow!) */}
+          <div
+            className="rounded-[20px] border border-white/[0.12] p-7 flex flex-col gap-6 relative overflow-hidden"
+            style={{
+              background:
+                'radial-gradient(120% 85% at 50% 112%, #6E717A 0%, #31343B 35%, #16181D 68%, #0D0E12 94%)'
+            }}
+          >
+            <div className="space-y-4">
+              <div className="text-[11px] font-mono tracking-[0.14em] uppercase text-[#8A8E9A]">
+                // FRICTIONEER <span className="text-white font-semibold">TEAMS</span>
+              </div>
+              <div className="flex items-baseline gap-2 leading-none">
+                <span className="text-[44px] font-medium text-white tracking-[-0.03em]">
+                  ${teamsBaseUsd}
+                </span>
+                <span className="text-[11px] font-mono tracking-[0.12em] uppercase text-[#9AA0AE]">
+                  // MONTH
+                </span>
+              </div>
+            </div>
+
+            <a
+              href="mailto:support@frictioneer.app?subject=Frictioneer%20Teams%20Plan"
+              className="h-[42px] w-full rounded-full bg-white hover:bg-[#ECEEF2] text-[#0A0B0E] text-[13px] font-semibold flex items-center justify-center transition-colors"
+            >
+              Start with Teams
+            </a>
+
+            <div className="flex items-center gap-3 text-[10px] font-mono tracking-[0.14em] uppercase text-[#9EA2AE]">
+              <span className="flex-1 h-px bg-white/[0.15]" />
+              <span>Everything in Pro, plus:</span>
+              <span className="flex-1 h-px bg-white/[0.15]" />
+            </div>
+
+            <ul className="space-y-3.5">
+              <FeatureRow icon={<Sparkles className="w-4 h-4" />} label="15M shared studio tokens" />
+              <FeatureRow icon={<Users className="w-4 h-4" />} label="Cross-team collaboration" />
+              <FeatureRow icon={<Workflow className="w-4 h-4" />} label="Unlimited shared workflows" />
+              <FeatureRow icon={<Lock className="w-4 h-4" />} label="Role-based permissions" />
+              <FeatureRow icon={<KeyRound className="w-4 h-4" />} label="Shared team BYOK vaults" />
+              <FeatureRow icon={<Cpu className="w-4 h-4" />} label="API & CI build access" />
+              <FeatureRow icon={<Headphones className="w-4 h-4" />} label="Dedicated onboarding" />
+            </ul>
+          </div>
+        </div>
+
+        {/* Full-Width Horizontal Enterprise Banner Card */}
+        <div
+          id="enterprise"
+          className="rounded-[20px] border border-white/[0.08] p-7 md:p-8 grid grid-cols-1 lg:grid-cols-[290px_1fr] gap-8 items-center"
+          style={{
+            background:
+              'radial-gradient(circle at 12% 20%, rgba(255,255,255,0.03), transparent 50%), #0D0E12'
+          }}
+        >
+          <div className="space-y-4">
+            <div className="text-[11px] font-mono tracking-[0.14em] uppercase text-[#7E8391]">
+              // FRICTIONEER <span className="text-[#E4E7EE]">ENTERPRISE</span>
+            </div>
+            <div className="text-[42px] font-medium text-white tracking-[-0.03em] leading-none">
+              Custom
+            </div>
+            <a
+              href="mailto:support@frictioneer.app?subject=Frictioneer%20Enterprise"
+              className="h-[42px] w-full max-w-[230px] rounded-full bg-gradient-to-b from-[#4AC8FF] to-[#1FA0EE] hover:brightness-110 text-white text-[13px] font-semibold flex items-center justify-center gap-1 shadow-[0_8px_24px_rgba(45,180,255,0.28)] transition-all"
+            >
+              <span>Contact us</span>
+              <ArrowRight className="w-3.5 h-3.5" />
+            </a>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-10 gap-y-3.5">
+            <ul className="space-y-3.5">
+              <FeatureRow icon={<Shield className="w-4 h-4" />} label="Enterprise-grade security" />
+              <FeatureRow icon={<Lock className="w-4 h-4" />} label="Zero-retention BYOK controls" />
+              <FeatureRow icon={<Workflow className="w-4 h-4" />} label="Custom Unity / Blender pipelines" />
+              <FeatureRow icon={<Users className="w-4 h-4" />} label="Dedicated success manager" />
+            </ul>
+            <ul className="space-y-3.5">
+              <FeatureRow icon={<Headphones className="w-4 h-4" />} label="SLA & priority support" />
+              <FeatureRow icon={<Layers className="w-4 h-4" />} label="Custom LoRA & orchestrator" />
+              <FeatureRow icon={<Cpu className="w-4 h-4" />} label="Private VPC deployment options" />
+              <FeatureRow icon={<Sparkles className="w-4 h-4" />} label="Custom studio features" />
+            </ul>
+          </div>
+        </div>
+
+        {/* Clean footer disclaimer */}
+        <p className="text-center text-[12px] text-[#7E828E] pt-2">
+          No hidden fees. No long-term contracts. Upgrade, scale, or cancel anytime — Pro stays active till the end of your cycle.
+        </p>
       </main>
 
       <HalftoneWordmarkFooter />
 
-      {/* Firebase Auth Modal (same project as desktop IDE) */}
+      {/* Firebase Auth Modal */}
       {authModalOpen && (
         <div
           className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4"
@@ -589,7 +604,7 @@ export const PricingPage: React.FC = () => {
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder="Email address"
-                className="w-full h-[38px] px-3 rounded-[9px] bg-[#0a0a0b] border border-white/[0.12] text-[13px] text-white outline-none focus:border-[#2B948B]"
+                className="w-full h-[38px] px-3 rounded-[9px] bg-[#0a0a0b] border border-white/[0.12] text-[13px] text-white outline-none focus:border-[#2DB4FF]"
               />
               <input
                 type="password"
@@ -597,13 +612,13 @@ export const PricingPage: React.FC = () => {
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder="Password"
-                className="w-full h-[38px] px-3 rounded-[9px] bg-[#0a0a0b] border border-white/[0.12] text-[13px] text-white outline-none focus:border-[#2B948B]"
+                className="w-full h-[38px] px-3 rounded-[9px] bg-[#0a0a0b] border border-white/[0.12] text-[13px] text-white outline-none focus:border-[#2DB4FF]"
               />
               {authError && <p className="text-[12px] text-[#F87171]">{authError}</p>}
               <button
                 type="submit"
                 disabled={authBusy}
-                className="w-full h-[40px] rounded-full bg-[#2B948B] hover:bg-[#34a89e] text-[#071513] text-[13px] font-semibold transition-colors"
+                className="w-full h-[40px] rounded-full bg-gradient-to-b from-[#4AC8FF] to-[#1FA0EE] text-white text-[13px] font-semibold transition-colors"
               >
                 {authBusy ? 'Please wait…' : isSignUp ? 'Create account & continue' : 'Sign in & continue'}
               </button>
@@ -644,7 +659,6 @@ export const PricingPage: React.FC = () => {
               </button>
             </div>
 
-            {/* Trial Toggle */}
             <label className="flex items-center justify-between p-3.5 rounded-[11px] bg-[#0a0a0b] border border-white/[0.1] cursor-pointer">
               <div>
                 <div className="text-[13px] font-medium text-white">Include 7-day free trial</div>
@@ -654,14 +668,13 @@ export const PricingPage: React.FC = () => {
                 type="checkbox"
                 checked={startTrial}
                 onChange={(e) => setStartTrial(e.target.checked)}
-                className="w-4 h-4 accent-[#2B948B]"
+                className="w-4 h-4 accent-[#2DB4FF]"
               />
             </label>
 
-            {/* Coupon Code Input */}
             <div className="space-y-2">
               <div className="text-[12px] font-medium text-[#C8CAD2] flex items-center gap-1.5">
-                <Tag className="w-3.5 h-3.5 text-[#5EEAD4]" />
+                <Tag className="w-3.5 h-3.5 text-[#4AC8FF]" />
                 <span>Coupon code</span>
               </div>
               <div className="flex items-center gap-2">
@@ -670,7 +683,7 @@ export const PricingPage: React.FC = () => {
                   onChange={(e) => setCouponInput(e.target.value)}
                   onKeyDown={(e) => e.key === 'Enter' && handleApplyCoupon()}
                   placeholder="Try LAUNCH50 or FOUNDER20"
-                  className="flex-1 h-[36px] px-3 rounded-[9px] bg-[#0a0a0b] border border-white/[0.12] font-mono text-[12.5px] text-white uppercase outline-none focus:border-[#2B948B]"
+                  className="flex-1 h-[36px] px-3 rounded-[9px] bg-[#0a0a0b] border border-white/[0.12] font-mono text-[12.5px] text-white uppercase outline-none focus:border-[#2DB4FF]"
                 />
                 <button
                   type="button"
@@ -681,26 +694,21 @@ export const PricingPage: React.FC = () => {
                 </button>
               </div>
               {couponMsg && (
-                <div
-                  className={`text-[11.5px] ${
-                    appliedCoupon ? 'text-[#5EEAD4]' : 'text-[#F87171]'
-                  }`}
-                >
+                <div className={`text-[11.5px] ${appliedCoupon ? 'text-[#4AC8FF]' : 'text-[#F87171]'}`}>
                   {couponMsg}
                 </div>
               )}
             </div>
 
-            {/* Order Summary */}
             <div className="space-y-2 pt-3 border-t border-white/[0.08] text-[13px]">
               <div className="flex justify-between text-[#A4A6B2]">
-                <span>Pro monthly plan</span>
-                <span className="font-mono">$10.00 (₹849)</span>
+                <span>Pro ({billingCycle})</span>
+                <span className="font-mono">${proBaseUsd}.00 (₹{proBaseInr})</span>
               </div>
               {appliedCoupon && (
-                <div className="flex justify-between text-[#5EEAD4]">
+                <div className="flex justify-between text-[#4AC8FF]">
                   <span>Coupon ({appliedCoupon.code} · {appliedCoupon.percentOff}% off)</span>
-                  <span className="font-mono">-${(10 - finalUsd).toFixed(2)}</span>
+                  <span className="font-mono">-${(proBaseUsd - finalUsd).toFixed(2)}</span>
                 </div>
               )}
               <div className="flex justify-between text-white font-semibold text-[15px] pt-2 border-t border-white/[0.07]">
@@ -712,13 +720,13 @@ export const PricingPage: React.FC = () => {
             </div>
 
             {checkoutError && <p className="text-[12px] text-[#F87171]">{checkoutError}</p>}
-            {checkoutSuccess && <p className="text-[12.5px] text-[#5EEAD4]">{checkoutSuccess}</p>}
+            {checkoutSuccess && <p className="text-[12.5px] text-[#4AC8FF]">{checkoutSuccess}</p>}
 
             <button
               type="button"
               disabled={checkoutBusy}
               onClick={handleCompletePurchase}
-              className="w-full h-[44px] rounded-full bg-white hover:bg-[#e5e5eb] text-[#0a0a0b] text-[13px] font-semibold transition-colors disabled:opacity-50"
+              className="w-full h-[44px] rounded-full bg-gradient-to-b from-[#4AC8FF] to-[#1FA0EE] hover:brightness-110 text-white text-[13px] font-semibold transition-all disabled:opacity-50"
             >
               {checkoutBusy
                 ? 'Processing…'
