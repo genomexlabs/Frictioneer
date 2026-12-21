@@ -1,11 +1,8 @@
-import React, { useState } from 'react'
+import React, { useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
 import {
   Plus,
   MoreHorizontal,
-  X,
-  Circle,
-  CheckCircle2,
   Compass,
   Sliders,
   Box,
@@ -27,6 +24,29 @@ import {
 import { useStudioStore, ThreadItem } from '../store/useStudioStore'
 import { Tooltip } from './Tooltip'
 
+function formatLiveAgo(updatedAtMs?: number, nowMs = Date.now(), fallback = 'now'): string {
+  if (!updatedAtMs || Number.isNaN(updatedAtMs)) return fallback
+  const diffSec = Math.max(0, Math.floor((nowMs - updatedAtMs) / 1000))
+  if (diffSec < 60) return 'now'
+  const mins = Math.floor(diffSec / 60)
+  if (mins < 60) return `${mins}m`
+  const hrs = Math.floor(mins / 60)
+  if (hrs < 24) return `${hrs}h`
+  const days = Math.floor(hrs / 24)
+  return `${days}d`
+}
+
+function getThreadLastAiTimeMs(thread: ThreadItem): number | undefined {
+  const allMsgs = [...(thread.messages || []), ...(thread.sideMessages || [])]
+  let latestAiMs = 0
+  for (const m of allMsgs) {
+    if (m.role === 'assistant' && !m.isPending && typeof m.createdAtMs === 'number') {
+      if (m.createdAtMs > latestAiMs) latestAiMs = m.createdAtMs
+    }
+  }
+  return latestAiMs > 0 ? latestAiMs : thread.updatedAtMs
+}
+
 export const Sidebar: React.FC = () => {
   const {
     sidebarOpen,
@@ -41,10 +61,6 @@ export const Sidebar: React.FC = () => {
     openNewThreadTab,
     openExploreTab,
     setActiveSubTab,
-    setupSteps,
-    setupDismissed,
-    toggleSetupStep,
-    dismissSetup,
     setSettingsOpen,
     pinThread,
     renameThread,
@@ -55,6 +71,7 @@ export const Sidebar: React.FC = () => {
     defaultProjectsRoot,
     appendTerminalLine,
     authUser,
+    billingPlan,
     openSettingsTab
   } = useStudioStore()
 
@@ -66,6 +83,19 @@ export const Sidebar: React.FC = () => {
   const [renamingId, setRenamingId] = useState<string | null>(null)
   const [renameDraft, setRenameDraft] = useState('')
   const [isResizing, setIsResizing] = useState(false)
+  const [nowTick, setNowTick] = useState(() => Date.now())
+
+  useEffect(() => {
+    const syncNow = () => setNowTick(Date.now())
+    const id = setInterval(syncNow, 5_000)
+    window.addEventListener('focus', syncNow)
+    document.addEventListener('visibilitychange', syncNow)
+    return () => {
+      clearInterval(id)
+      window.removeEventListener('focus', syncNow)
+      document.removeEventListener('visibilitychange', syncNow)
+    }
+  }, [])
 
   if (!sidebarOpen) return null
 
@@ -92,7 +122,6 @@ export const Sidebar: React.FC = () => {
   }
 
   const activeTopTab = topTabs.find((t) => t.id === activeTopTabId)
-  const completedCount = setupSteps.filter((s) => s.completed).length
 
   const visibleThreads = [...threads]
     .filter((t) => !t.archived)
@@ -114,16 +143,16 @@ export const Sidebar: React.FC = () => {
         backgroundColor: 'var(--bg-chrome)'
       }}
     >
-      {/* Draggable Right Resize Handle (min 196px, max 360px, drag <125px to close) */}
+      {/* Draggable Right Resize Handle — separated cleanly from the scrollbar track */}
       <div
         onMouseDown={startResize}
         title="Drag to resize sidebar (drag far left to hide)"
-        className={`absolute top-0 right-0 bottom-0 w-[5px] z-30 cursor-col-resize transition-colors ${
+        className={`absolute top-0 right-0 bottom-0 w-[3px] z-30 cursor-col-resize transition-colors ${
           isResizing ? 'bg-[var(--accent)]/60' : 'hover:bg-[var(--accent)]/35'
         }`}
       />
-      {/* Scrollable Threads / Projects List (Captains removed) */}
-      <div className="flex-1 overflow-y-auto px-2.5 pt-2.5 pb-3 space-y-3">
+      {/* Scrollable Threads List (mr-2 keeps scrollbar thumb clickable and away from resize border) */}
+      <div className="flex-1 overflow-y-auto pl-2.5 pr-1.5 mr-2 pt-2.5 pb-3 space-y-3">
         <div>
           <div className="px-1.5 mb-2 flex items-center justify-between">
             <span className="text-[12px] font-medium text-[#8C8C98] tracking-[-0.01em]">
@@ -143,13 +172,10 @@ export const Sidebar: React.FC = () => {
 
           <div className="space-y-1">
             {visibleThreads.length === 0 ? (
-              <div className="px-3 py-10 flex flex-col items-center justify-center text-center select-none">
-                <MessagesSquare className="w-6 h-6 text-[#4E4E58] mb-2.5 stroke-[1.6]" />
+              <div className="px-3 py-12 flex flex-col items-center justify-center text-center select-none">
+                <MessagesSquare className="w-9 h-9 text-[#4E4E58] mb-3 stroke-[1.4]" />
                 <div className="text-[12.5px] font-medium text-[#7E7E8A]">
                   Nothing to show here
-                </div>
-                <div className="text-[11px] text-[#565662] mt-1">
-                  Start a new chat to build your history
                 </div>
               </div>
             ) : (
@@ -204,7 +230,7 @@ export const Sidebar: React.FC = () => {
                     {!isRenaming && (
                       <>
                         <span className="text-[11px] text-[#6A6A76] shrink-0 group-hover:hidden">
-                          {thread.updatedAgo}
+                          {formatLiveAgo(getThreadLastAiTimeMs(thread), nowTick, thread.updatedAgo)}
                         </span>
                         <div className="hidden group-hover:flex items-center gap-0.5 shrink-0">
                           <Tooltip label="Archive" side="top">
@@ -244,76 +270,6 @@ export const Sidebar: React.FC = () => {
         </div>
       </div>
 
-      {/* Bottom "Finish setting up" Card */}
-      {!setupDismissed && (
-        <div className="px-2.5 pb-2.5">
-          <div
-            className="rounded-[11px] p-3 border"
-            style={{
-              backgroundColor: 'var(--bg-canvas)',
-              borderColor: 'var(--border-subtle)'
-            }}
-          >
-            <div className="flex items-center justify-between mb-2">
-              <span className="text-[12px] font-medium text-[#E8E8EE]">Finish setting up</span>
-              <button
-                onClick={dismissSetup}
-                className="text-[#6B6B76] hover:text-white transition-colors"
-              >
-                <X className="w-3.5 h-3.5" />
-              </button>
-            </div>
-
-            <div className="flex items-center gap-2 mb-3">
-              <div className="flex-1 h-[3px] rounded-full bg-white/[0.08] overflow-hidden">
-                <div
-                  className="h-full rounded-full transition-all duration-300"
-                  style={{
-                    width: `${(completedCount / setupSteps.length) * 100}%`,
-                    backgroundColor: 'var(--accent)'
-                  }}
-                />
-              </div>
-              <span className="text-[10.5px] text-[#787884] font-mono">
-                {completedCount} of {setupSteps.length}
-              </span>
-            </div>
-
-            <div className="space-y-1.5 mb-3">
-              {setupSteps.map((step) => (
-                <button
-                  key={step.id}
-                  onClick={() => toggleSetupStep(step.id)}
-                  className="w-full flex items-center gap-2 text-left text-[11.5px] py-0.5 group"
-                >
-                  {step.completed ? (
-                    <CheckCircle2 className="w-3.5 h-3.5 shrink-0 text-[#22C55E]" />
-                  ) : (
-                    <Circle className="w-3.5 h-3.5 shrink-0 text-[#52525E] group-hover:text-[#9898A6]" />
-                  )}
-                  <span
-                    className={`truncate ${
-                      step.completed
-                        ? 'text-[#787884] line-through'
-                        : 'text-[#D6D6DE] group-hover:text-white'
-                    }`}
-                  >
-                    {step.label}
-                  </span>
-                </button>
-              ))}
-            </div>
-
-            <button
-              onClick={() => setSettingsOpen(true)}
-              className="w-full h-[30px] rounded-[7px] text-[12px] font-medium text-[#E8E8EE] bg-[#19191F] hover:bg-[#22222A] border border-white/[0.08] transition-colors"
-            >
-              Configure Engine &amp; MCP
-            </button>
-          </div>
-        </div>
-      )}
-
       {/* Bottom Utility Icon Dock — fluidly scales inside sidebar at any width (196px–360px) */}
       <div
         className="h-[46px] px-2.5 flex items-center justify-between gap-2 border-t overflow-hidden shrink-0"
@@ -341,7 +297,28 @@ export const Sidebar: React.FC = () => {
           </button>
         </Tooltip>
 
-        <div className="flex-1 min-w-0 flex items-center justify-end gap-[1px]">
+        {/* Plan Badge right next to profile avatar (Free / Pro / Teams) */}
+        <button
+          type="button"
+          onClick={() => openSettingsTab('billing')}
+          title="Manage plan & billing"
+          className={`h-[20px] px-2 rounded-full text-[10px] font-semibold tracking-wide shrink-0 border transition-colors ${
+            billingPlan?.plan === 'teams'
+              ? 'bg-[#A855F7]/15 text-[#D8B4FE] border-[#A855F7]/35 hover:bg-[#A855F7]/25'
+              : billingPlan?.plan === 'pro'
+              ? 'bg-[#2B948B]/20 text-[#5EEAD4] border-[#2B948B]/45 hover:bg-[#2B948B]/30'
+              : 'bg-white/[0.05] text-[#A8AAB6] border-white/[0.12] hover:bg-white/[0.1]'
+          }`}
+        >
+          {billingPlan?.plan === 'teams'
+            ? 'Teams'
+            : billingPlan?.plan === 'pro'
+            ? 'Pro'
+            : 'Free'}
+        </button>
+
+        <div className="flex-1 min-w-0 flex items-center justify-end gap-[2px]">
+          {/* Temporarily hidden bottom shortcuts — keeping last 3 icons only
           <Tooltip label="Live 3D Viewport" side="top" className="flex-1 min-w-[22px] max-w-[28px]">
             <button
               onClick={() => {
@@ -383,6 +360,7 @@ export const Sidebar: React.FC = () => {
               <GitBranch className="w-[14px] h-[14px] shrink-0" />
             </button>
           </Tooltip>
+          */}
 
           <Tooltip label="Explore Plugins" side="top" className="flex-1 min-w-[22px] max-w-[28px]">
             <button

@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react'
+import { ShieldCheck, Terminal, X } from 'lucide-react'
 import { TitleBar } from './components/TitleBar'
 import { Sidebar } from './components/Sidebar'
 import { NewThreadView } from './components/NewThreadView'
@@ -6,11 +7,13 @@ import { ConversationView } from './components/ConversationView'
 import { ExploreView } from './components/ExploreView'
 import { SettingsView } from './components/SettingsView'
 import { CaptainModal } from './components/CaptainModal'
+import { ShareChatModal } from './components/ShareChatModal'
 import { OnboardingFlow } from './components/OnboardingFlow'
 import { PostLoginOnboarding } from './components/PostLoginOnboarding'
 import { PixelSwarmCanvas } from './components/PixelSwarmCanvas'
 import {
   loadUserOnboardingFromFirestore,
+  saveThreadToFirestore,
   subscribeAppRelease,
   subscribeAuthState
 } from './lib/firebase'
@@ -37,7 +40,10 @@ export const App: React.FC = () => {
     setDefaultProjectsRoot,
     setAuthUser,
     hydrateThreadsFromCloud,
-    setAppUpdate
+    setAppUpdate,
+    pendingPermissionPrompt,
+    setPendingPermissionPrompt,
+    replyPermissionPrompt
   } = useStudioStore()
   const [authChecked, setAuthChecked] = useState(false)
   const [showOnboarding, setShowOnboarding] = useState(false)
@@ -127,6 +133,60 @@ export const App: React.FC = () => {
     window.addEventListener('Frictioneer:replay-onboarding', onReplay)
     return () => window.removeEventListener('Frictioneer:replay-onboarding', onReplay)
   }, [])
+
+  // Subscribe to interactive command permission prompts & save in-progress chats on close
+  useEffect(() => {
+    const offPerm = window.Frictioneer?.agent.onPermissionPrompt((req) => {
+      setPendingPermissionPrompt(req)
+    })
+
+    const onBeforeUnload = () => {
+      const state = useStudioStore.getState()
+      const uid = state.authUser?.uid
+      const finalized = state.threads
+        .filter((t) => !t.isRemoteJoined)
+        .slice(0, 40)
+        .map((t) => ({
+          ...t,
+          updatedAtMs: t.updatedAtMs || Date.now(),
+          messages: t.messages.slice(-60).map((m) =>
+            m.isPending
+              ? {
+                  ...m,
+                  isPending: false,
+                  liveStatus: undefined,
+                  content:
+                    m.content ||
+                    (m.steps && m.steps.length > 0
+                      ? 'Closed before final reply.'
+                      : 'Closed before reply.')
+                }
+              : m
+          ),
+          sideMessages: t.sideMessages.slice(-30).map((m) =>
+            m.isPending
+              ? { ...m, isPending: false, liveStatus: undefined, content: m.content || 'Closed before reply.' }
+              : m
+          )
+        }))
+      try {
+        localStorage.setItem('frictioneer_threads_v1', JSON.stringify(finalized))
+      } catch {
+        // ignore quota errors
+      }
+      if (uid) {
+        for (const t of finalized.slice(0, 5)) {
+          saveThreadToFirestore(uid, t).catch(() => {})
+        }
+      }
+    }
+
+    window.addEventListener('beforeunload', onBeforeUnload)
+    return () => {
+      offPerm?.()
+      window.removeEventListener('beforeunload', onBeforeUnload)
+    }
+  }, [setPendingPermissionPrompt])
 
   // Live Auto-Updater + Real-Time Firestore Release Ping
   useEffect(() => {
@@ -242,6 +302,65 @@ export const App: React.FC = () => {
       )}
 
       <CaptainModal />
+      <ShareChatModal />
+
+      {/* Interactive Command Permission Prompt */}
+      {pendingPermissionPrompt && (
+        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/70 backdrop-blur-sm p-4">
+          <div
+            className="w-full max-w-[460px] rounded-[12px] border shadow-2xl overflow-hidden"
+            style={{
+              backgroundColor: 'var(--bg-elevated)',
+              borderColor: 'var(--border-strong)'
+            }}
+          >
+            <div className="px-4 py-3 border-b border-white/[0.08] flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <ShieldCheck className="w-4 h-4 text-[#5EEAD4]" />
+                <span className="text-[13px] font-semibold text-[#F4F4F6]">
+                  Permission required
+                </span>
+              </div>
+              <button
+                onClick={() => replyPermissionPrompt('deny')}
+                className="w-6 h-6 rounded flex items-center justify-center text-[#80808C] hover:text-white"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+            <div className="p-4 space-y-3">
+              <p className="text-[12.5px] text-[#B8B8C4]">{pendingPermissionPrompt.reason}</p>
+              <div className="rounded-[8px] bg-[#0B0B0E] border border-white/[0.08] p-3 font-mono text-[11.5px] text-[#5EEAD4] break-all flex items-start gap-2">
+                <Terminal className="w-3.5 h-3.5 mt-0.5 shrink-0 text-[#787884]" />
+                <span>{pendingPermissionPrompt.command}</span>
+              </div>
+              <div className="text-[11px] font-mono text-[#767684] truncate">
+                Folder: {pendingPermissionPrompt.cwd}
+              </div>
+              <div className="flex items-center justify-end gap-2 pt-1">
+                <button
+                  onClick={() => replyPermissionPrompt('deny')}
+                  className="h-[32px] px-3 rounded-[7px] bg-[#1E1E24] hover:bg-[#2A2A32] border border-white/[0.09] text-[12px] text-[#D8D8E2]"
+                >
+                  Deny
+                </button>
+                <button
+                  onClick={() => replyPermissionPrompt('allow-always')}
+                  className="h-[32px] px-3 rounded-[7px] bg-[#142A27] hover:bg-[#1A3833] border border-[#2B948B]/40 text-[12px] text-[#5EEAD4]"
+                >
+                  Always allow
+                </button>
+                <button
+                  onClick={() => replyPermissionPrompt('allow-once')}
+                  className="h-[32px] px-3.5 rounded-[7px] bg-white hover:bg-[#E8E8EE] text-[#0A0A0B] text-[12px] font-semibold"
+                >
+                  Allow once
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   )
 }

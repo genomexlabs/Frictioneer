@@ -26,6 +26,7 @@ export const ExploreView: React.FC = () => {
   const [query, setQuery] = useState('')
   const [selectedCategory, setSelectedCategory] = useState<string>('All')
   const [catOpen, setCatOpen] = useState(false)
+  const [sectionMenuOpen, setSectionMenuOpen] = useState(false)
   const [detailTheme, setDetailTheme] = useState<ThemeItem | null>(null)
 
   const categories = [
@@ -98,35 +99,99 @@ export const ExploreView: React.FC = () => {
       className="flex-1 h-full flex flex-col overflow-hidden"
       style={{ backgroundColor: 'var(--bg-canvas)' }}
     >
-      {/* Top Breadcrumb Strip (Exact Screenshot: Explore > Themes > ThemeName) */}
+      {/* Top Breadcrumb Strip (Clickable: Explore > Plugins / Skills / Themes > Category / Detail) */}
       <div
-        className="h-[42px] px-5 flex items-center gap-2 border-b text-[12px] shrink-0 select-none"
+        className="h-[42px] px-5 flex items-center gap-1.5 border-b text-[12px] shrink-0 select-none relative app-no-drag"
         style={{ borderColor: 'var(--border-subtle)' }}
       >
         <button
+          type="button"
           onClick={() => {
             setDetailTheme(null)
+            setSelectedCategory('All')
+            setQuery('')
+            setSectionMenuOpen(false)
             setExploreSection('plugins')
           }}
-          className="text-[#787884] hover:text-white transition-colors"
+          className="px-2 py-1 rounded-md text-[#8A8A96] hover:text-white hover:bg-white/[0.06] transition-colors cursor-pointer"
         >
           Explore
         </button>
-        <ChevronRight className="w-3.5 h-3.5 text-[#545460]" />
-        <button
-          onClick={() => setDetailTheme(null)}
-          className={
-            detailTheme
-              ? 'text-[#787884] hover:text-white transition-colors'
-              : 'text-[#EAEAEF] font-medium'
-          }
-        >
-          {sectionLabel}
-        </button>
+        <ChevronRight className="w-3.5 h-3.5 text-[#545460] shrink-0" />
+        <div className="relative">
+          <button
+            type="button"
+            onClick={() => {
+              if (detailTheme || selectedCategory !== 'All') {
+                setDetailTheme(null)
+                setSelectedCategory('All')
+              } else {
+                setSectionMenuOpen((v) => !v)
+              }
+            }}
+            className={`px-2 py-1 rounded-md flex items-center gap-1 transition-colors cursor-pointer ${
+              detailTheme || (exploreSection === 'plugins' && selectedCategory !== 'All')
+                ? 'text-[#8A8A96] hover:text-white hover:bg-white/[0.06]'
+                : 'text-[#EAEAEF] font-medium hover:bg-white/[0.06]'
+            }`}
+          >
+            <span>{sectionLabel}</span>
+            <ChevronDown className="w-3 h-3 opacity-60" />
+          </button>
+
+          {sectionMenuOpen && (
+            <>
+              <div className="fixed inset-0 z-30" onClick={() => setSectionMenuOpen(false)} />
+              <div
+                className="absolute left-0 top-[calc(100%+4px)] z-40 w-[148px] rounded-[9px] border shadow-xl py-1"
+                style={{
+                  backgroundColor: 'var(--bg-elevated)',
+                  borderColor: 'var(--border-strong)'
+                }}
+              >
+                {(['plugins', 'skills', 'themes'] as const).map((sec) => {
+                  const lbl = sec === 'plugins' ? 'Plugins' : sec === 'skills' ? 'Skills' : 'Themes'
+                  const active = exploreSection === sec
+                  return (
+                    <button
+                      key={sec}
+                      type="button"
+                      onClick={() => {
+                        setExploreSection(sec)
+                        setDetailTheme(null)
+                        setSelectedCategory('All')
+                        setSectionMenuOpen(false)
+                      }}
+                      className={`w-full px-3 py-1.5 text-left text-[12px] flex items-center justify-between transition-colors ${
+                        active ? 'text-white bg-white/[0.08]' : 'text-[#A8A8B4] hover:text-white hover:bg-white/[0.04]'
+                      }`}
+                    >
+                      <span>{lbl}</span>
+                      {active && <Check className="w-3 h-3 text-[#5EEAD4]" />}
+                    </button>
+                  )
+                })}
+              </div>
+            </>
+          )}
+        </div>
+        {exploreSection === 'plugins' && selectedCategory !== 'All' && (
+          <>
+            <ChevronRight className="w-3.5 h-3.5 text-[#545460] shrink-0" />
+            <button
+              type="button"
+              onClick={() => setSelectedCategory('All')}
+              title="Click to show all categories"
+              className="px-2 py-1 rounded-md text-[#EAEAEF] font-medium hover:bg-white/[0.06] transition-colors"
+            >
+              {selectedCategory}
+            </button>
+          </>
+        )}
         {detailTheme && (
           <>
-            <ChevronRight className="w-3.5 h-3.5 text-[#545460]" />
-            <span className="text-[#EAEAEF] font-medium">{detailTheme.name}</span>
+            <ChevronRight className="w-3.5 h-3.5 text-[#545460] shrink-0" />
+            <span className="px-2 py-1 text-[#EAEAEF] font-medium">{detailTheme.name}</span>
           </>
         )}
       </div>

@@ -12,13 +12,16 @@ import {
   RefreshCw,
   Package,
   Image as ImageIcon,
-  X
+  X,
+  FolderOpen,
+  Loader2
 } from 'lucide-react'
 import { useStudioStore, GeneratedAsset } from '../store/useStudioStore'
 import { FREE_UNITY_ASSET_PACKS } from '../data/aaaAgentSystem'
 import { LiveViewport } from './LiveViewport'
+import { ScultaStudioPanel } from './ScultaStudioPanel'
 
-type StudioMode = 'free-cc0' | 'unity-packs' | 'ai-3d'
+type StudioMode = 'free-cc0' | 'unity-packs' | 'ai-3d' | 'sculta'
 
 interface PolyAssetItem {
   id: string
@@ -32,7 +35,7 @@ interface PolyAssetItem {
 }
 
 export const AssetStudio: React.FC = () => {
-  const { assets, activeAssetId, selectAsset, addGeneratedAsset, setActiveSubTab } =
+  const { assets, activeAssetId, activeProject, selectAsset, addGeneratedAsset, setActiveSubTab } =
     useStudioStore()
 
   const [mode, setMode] = useState<StudioMode>('free-cc0')
@@ -44,6 +47,18 @@ export const AssetStudio: React.FC = () => {
   const [polyLoading, setPolyLoading] = useState(false)
   const [polyError, setPolyError] = useState<string | null>(null)
   const [importedIds, setImportedIds] = useState<string[]>([])
+  const [downloadFolder, setDownloadFolder] = useState<string>(() => {
+    try {
+      return localStorage.getItem('frictioneer_asset_download_dir') || ''
+    } catch {
+      return ''
+    }
+  })
+  const [downloadingId, setDownloadingId] = useState<string | null>(null)
+  const [savedPaths, setSavedPaths] = useState<
+    Record<string, { fullPath: string; folderPath: string; sizeKB: number }>
+  >({})
+  const [downloadError, setDownloadError] = useState<string | null>(null)
 
   // Image-to-3D Synthesis state
   const [prompt, setPrompt] = useState('')
@@ -111,19 +126,80 @@ export const AssetStudio: React.FC = () => {
     }
   }, [mode])
 
-  const handleImportPolyAsset = (item: PolyAssetItem) => {
-    setImportedIds((prev) => (prev.includes(item.id) ? prev : [...prev, item.id]))
-    addGeneratedAsset({
-      id: `ph-${item.id}-${Date.now()}`,
-      name: `${item.id}.${item.type === 'models' ? 'glb' : item.type === 'hdris' ? 'exr' : 'mat'}`,
-      provider: 'Poly Haven',
-      polyCount: item.type === 'models' ? 'CC0 LOD0–LOD2' : '4K PBR / HDRI',
-      convexHulls: item.type === 'models' ? 12 : 0,
-      pbrMaps: ['Albedo 4K', 'Normal', 'Roughness', 'AO'],
-      status: 'ready',
-      geometryType: 'pillar',
-      accentColor: '#2B948B'
-    })
+  const effectiveDownloadFolder = downloadFolder || activeProject?.path || ''
+
+  const handlePickDownloadFolder = async () => {
+    const picked = await window.Frictioneer?.project.selectRootFolder()
+    if (picked) {
+      setDownloadFolder(picked)
+      try {
+        localStorage.setItem('frictioneer_asset_download_dir', picked)
+      } catch {
+        // ignore storage errors
+      }
+    }
+  }
+
+  const handleImportPolyAsset = async (item: PolyAssetItem) => {
+    const existing = savedPaths[item.id]
+    if (existing) {
+      await window.Frictioneer?.project.openInExplorer(existing.folderPath)
+      return
+    }
+    if (downloadingId) return
+
+    setDownloadingId(item.id)
+    setDownloadError(null)
+    try {
+      if (window.Frictioneer?.assets.downloadModel) {
+        const res = await window.Frictioneer.assets.downloadModel(
+          item.id,
+          effectiveDownloadFolder || undefined,
+          !effectiveDownloadFolder
+        )
+        if (res.cancelled) return
+        if (!res.ok) {
+          setDownloadError(res.error || `Failed to download ${item.name}`)
+          return
+        }
+        const finalFolder = res.folderPath || effectiveDownloadFolder
+        if (finalFolder && !activeProject?.path) {
+          setDownloadFolder(finalFolder)
+          try {
+            localStorage.setItem('frictioneer_asset_download_dir', finalFolder)
+          } catch {
+            // ignore storage errors
+          }
+        }
+        if (res.fullPath && finalFolder) {
+          setSavedPaths((prev) => ({
+            ...prev,
+            [item.id]: {
+              fullPath: res.fullPath!,
+              folderPath: finalFolder,
+              sizeKB: res.sizeKB ?? 0
+            }
+          }))
+        }
+      }
+
+      setImportedIds((prev) => (prev.includes(item.id) ? prev : [...prev, item.id]))
+      addGeneratedAsset({
+        id: `ph-${item.id}-${Date.now()}`,
+        name: `${item.id}.${item.type === 'models' ? 'glb' : item.type === 'hdris' ? 'hdr' : 'jpg'}`,
+        provider: 'Poly Haven',
+        polyCount: item.type === 'models' ? 'CC0 LOD0–LOD2' : '4K PBR / HDRI',
+        convexHulls: item.type === 'models' ? 12 : 0,
+        pbrMaps: ['Albedo 4K', 'Normal', 'Roughness', 'AO'],
+        status: 'ready',
+        geometryType: 'pillar',
+        accentColor: '#2B948B'
+      })
+    } catch (err) {
+      setDownloadError(err instanceof Error ? err.message : `Failed to download ${item.name}`)
+    } finally {
+      setDownloadingId(null)
+    }
   }
 
   const handlePickRefImage = async () => {
@@ -207,10 +283,22 @@ export const AssetStudio: React.FC = () => {
             <Sparkles className="w-3.5 h-3.5 text-[#5EEAD4]" />
             <span>Image to 3D</span>
           </button>
+
+          <button
+            onClick={() => setMode('sculta')}
+            className={`h-[28px] px-3 rounded-[7px] text-[12px] font-medium flex items-center gap-1.5 transition-colors ${
+              mode === 'sculta'
+                ? 'bg-[#1F1F21] text-white border border-white/[0.08]'
+                : 'text-[#84848A] hover:text-white'
+            }`}
+          >
+            <Box className="w-3.5 h-3.5 text-[#5EEAD4]" />
+            <span>Sculta 3D</span>
+          </button>
         </div>
 
         <span className="text-[11px] font-mono text-[#6E6E74] hidden lg:inline">
-          CC0 First · CoACD Convex Colliders · Zero Blender
+          CC0 First · Custom Folder · Blender + Unity
         </span>
       </div>
 
@@ -254,6 +342,23 @@ export const AssetStudio: React.FC = () => {
                 />
               </div>
               <button
+                onClick={handlePickDownloadFolder}
+                title={
+                  effectiveDownloadFolder
+                    ? `Download folder: ${effectiveDownloadFolder}`
+                    : 'Select custom download folder'
+                }
+                className="h-[30px] max-w-[200px] px-2.5 rounded-[7px] bg-[#1C1C1E] hover:bg-[#242427] border border-white/[0.08] text-[12px] text-[#E4E4E8] flex items-center gap-1.5 transition-colors"
+              >
+                <FolderOpen className="w-3.5 h-3.5 text-[#5EEAD4] shrink-0" />
+                <span className="truncate">
+                  {effectiveDownloadFolder
+                    ? effectiveDownloadFolder.split(/[/\\]/).filter(Boolean).pop() ||
+                      effectiveDownloadFolder
+                    : 'Choose Folder'}
+                </span>
+              </button>
+              <button
                 onClick={() => loadPolyHaven(polyType, polyQuery)}
                 className="h-[30px] px-3 rounded-[7px] bg-[#1C1C1E] hover:bg-[#242427] border border-white/[0.08] text-[12px] text-[#E4E4E8] flex items-center gap-1.5 transition-colors"
               >
@@ -265,6 +370,17 @@ export const AssetStudio: React.FC = () => {
 
           <div className="flex-1 overflow-y-auto p-5">
             {polyError && <p className="mb-4 text-[12.5px] text-[#F87171]">{polyError}</p>}
+            {downloadError && (
+              <div className="mb-4 px-3 py-2 rounded-[8px] bg-[#261416] border border-[#F87171]/30 text-[12px] text-[#FCA5A5] flex items-center justify-between gap-2">
+                <span>{downloadError}</span>
+                <button
+                  onClick={() => setDownloadError(null)}
+                  className="text-[#FCA5A5] hover:text-white"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            )}
 
             {polyLoading ? (
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
@@ -279,6 +395,8 @@ export const AssetStudio: React.FC = () => {
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
                 {polyAssets.map((item) => {
                   const imported = importedIds.includes(item.id)
+                  const isDownloading = downloadingId === item.id
+                  const saved = savedPaths[item.id]
                   return (
                     <div
                       key={item.id}
@@ -309,13 +427,25 @@ export const AssetStudio: React.FC = () => {
                         </div>
                         <button
                           onClick={() => handleImportPolyAsset(item)}
-                          className={`w-full h-[28px] rounded-[6px] text-[11.5px] font-medium flex items-center justify-center gap-1.5 transition-colors ${
-                            imported
-                              ? 'bg-[#142A27] text-[#5EEAD4] border border-[#2B948B]/35'
+                          disabled={Boolean(downloadingId) && !saved}
+                          title={saved ? `Open folder: ${saved.folderPath}` : undefined}
+                          className={`w-full h-[28px] rounded-[6px] text-[11.5px] font-medium flex items-center justify-center gap-1.5 transition-colors disabled:opacity-50 ${
+                            imported || saved
+                              ? 'bg-[#142A27] hover:bg-[#193531] text-[#5EEAD4] border border-[#2B948B]/35'
                               : 'bg-[#202022] hover:bg-[#2A2A2D] text-[#E4E4E8] border border-white/[0.07]'
                           }`}
                         >
-                          {imported ? (
+                          {isDownloading ? (
+                            <>
+                              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                              <span>Downloading…</span>
+                            </>
+                          ) : saved ? (
+                            <>
+                              <CheckCircle2 className="w-3.5 h-3.5" />
+                              <span>Saved ({saved.sizeKB} KB) · Open</span>
+                            </>
+                          ) : imported ? (
                             <>
                               <CheckCircle2 className="w-3.5 h-3.5" />
                               <span>Staged + CoACD</span>
@@ -323,7 +453,7 @@ export const AssetStudio: React.FC = () => {
                           ) : (
                             <>
                               <Download className="w-3.5 h-3.5" />
-                              <span>Import to Project</span>
+                              <span>{effectiveDownloadFolder ? 'Download to Folder' : 'Choose Folder & Save'}</span>
                             </>
                           )}
                         </button>
@@ -576,6 +706,7 @@ export const AssetStudio: React.FC = () => {
           </div>
         </div>
       )}
+      {mode === 'sculta' && <ScultaStudioPanel />}
     </div>
   )
 }

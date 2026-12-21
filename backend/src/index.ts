@@ -2,6 +2,7 @@ import 'dotenv/config'
 import express from 'express'
 import cors from 'cors'
 import helmet from 'helmet'
+import crypto from 'crypto'
 import admin from 'firebase-admin'
 import { Resend } from 'resend'
 import {
@@ -27,7 +28,7 @@ app.use(
     credentials: true
   })
 )
-app.use(express.json({ limit: '6mb' }))
+app.use(express.json({ limit: '25mb' }))
 
 /**
  * In-memory per-user sliding-window rate limiter (protects hosted API keys from abuse)
@@ -423,9 +424,13 @@ app.post('/api/v1/llm/chat', requireFirebaseAuth, async (req: AuthedRequest, res
       return
     }
 
-    const isTinker = String(provider).toLowerCase() === 'tinker'
+    const provLower = String(provider).toLowerCase()
+    const isTinker = provLower === 'tinker'
+    const isNvidia = provLower === 'nvidia'
     const apiKey = isTinker
       ? (process.env.HOSTED_TINKER_API_KEY || '').trim()
+      : isNvidia
+      ? (process.env.NVIDIA_API_KEY || process.env.HOSTED_NVIDIA_API_KEY || '').trim()
       : (process.env.HOSTED_OPENROUTER_API_KEY || '').trim()
 
     if (!apiKey) {
@@ -440,13 +445,15 @@ app.post('/api/v1/llm/chat', requireFirebaseAuth, async (req: AuthedRequest, res
           process.env.HOSTED_TINKER_BASE_URL ||
           'https://tinker.thinkingmachines.dev/services/tinker-prod/oai/api/v1'
         ).replace(/\/+$/, '')
+      : isNvidia
+      ? 'https://integrate.api.nvidia.com/v1'
       : 'https://openrouter.ai/api/v1'
 
     const headers: Record<string, string> = {
       'Content-Type': 'application/json',
       Authorization: `Bearer ${apiKey}`
     }
-    if (!isTinker) {
+    if (!isTinker && !isNvidia) {
       headers['HTTP-Referer'] = 'https://frictioneer.app'
       headers['X-Title'] = 'Frictioneer IDE'
     }
@@ -558,6 +565,286 @@ app.post('/api/v1/llm/chat', requireFirebaseAuth, async (req: AuthedRequest, res
       error: isAbort ? 'Upstream model request timed out.' : 'Upstream LLM request failed.'
     })
   }
+})
+
+/**
+ * POST /api/v1/blender/run
+ * Authenticated proxy to the private Cloud Headless Blender Worker (e.g. Oracle VM).
+ * Automatically used by Frictioneer IDE when a user doesn't have Blender installed locally.
+ */
+app.post('/api/v1/blender/run', requireFirebaseAuth, async (req: AuthedRequest, res) => {
+  const uid = req.uid!
+  const rl = checkRateLimit(uid)
+  if (!rl.allowed) {
+    res.setHeader('Retry-After', String(rl.retryAfterSec))
+    res.status(429).json({ ok: false, error: `Rate limit reached. Wait ${rl.retryAfterSec}s.` })
+    return
+  }
+
+  const workerUrl = (process.env.BLENDER_WORKER_URL || '').trim()
+  if (!workerUrl) {
+    res.status(503).json({
+      ok: false,
+      error:
+        'Cloud Blender worker is not configured on this backend yet. Click "Install Blender" in the IDE for local headless Blender.'
+    })
+    return
+  }
+
+  try {
+    const headers: Record<string, string> = { 'Content-Type': 'application/json' }
+    if (process.env.BLENDER_WORKER_KEY) {
+      headers['X-Frictioneer-Worker-Key'] = process.env.BLENDER_WORKER_KEY.trim()
+    }
+
+    const upstream = await fetch(workerUrl, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify(req.body || {}),
+      signal: AbortSignal.timeout(150_000)
+    })
+
+    const text = await upstream.text()
+    res.status(upstream.status).type('application/json').send(text)
+  } catch (err) {
+    console.error('[Blender Proxy] failed:', err)
+    res.status(502).json({
+      ok: false,
+      error: err instanceof Error ? err.message : 'Cloud Blender worker request failed.'
+    })
+  }
+})
+
+// =========================================================================
+// Billing, Razorpay Checkout & Coupon Engine
+// =========================================================================
+const BUILTIN_COUPONS: Record<string, { percentOff: number; label: string }> = {
+  LAUNCH50: { percentOff: 50, label: '50% off launch coupon' },
+  FOUNDER20: { percentOff: 20, label: '20% off founder discount' },
+  FRICT100: { percentOff: 100, label: '100% off first month' }
+}
+
+const PRO_PRICE_INR_PAISE = 84900 // ~ $10/mo in INR paise (sustainable test & live tier)
+const PRO_MONTHLY_HOSTED_TOKENS = 5_000_000
+const FREE_MONTHLY_HOSTED_TOKENS = 1_000_000
+
+async function resolveCoupon(rawCode?: string): Promise<{
+  valid: boolean
+  code: string
+  percentOff: number
+  label: string
+} | null> {
+  const code = (rawCode || '').trim().toUpperCase()
+  if (!code) return null
+  if (isFirebaseAdminReady()) {
+    try {
+      const snap = await getAdminDb().doc(`coupons/${code}`).get()
+      if (snap.exists) {
+        const d = snap.data() || {}
+        if (d.active !== false && typeof d.percentOff === 'number' && d.percentOff > 0) {
+          return {
+            valid: true,
+            code,
+            percentOff: Math.min(100, Math.max(0, d.percentOff)),
+            label: String(d.label || `${d.percentOff}% off`)
+          }
+        }
+      }
+    } catch {
+      // fall through to built-in coupons
+    }
+  }
+  const preset = BUILTIN_COUPONS[code]
+  if (preset) return { valid: true, code, ...preset }
+  return null
+}
+
+app.post('/api/v1/billing/validate-coupon', async (req, res) => {
+  const code = String(req.body?.code || '').trim().toUpperCase()
+  if (!code) {
+    res.status(400).json({ ok: false, error: 'Enter a coupon code.' })
+    return
+  }
+  const coupon = await resolveCoupon(code)
+  if (!coupon) {
+    res.status(404).json({ ok: false, error: `Coupon "${code}" is invalid or expired.` })
+    return
+  }
+  const finalAmountPaise = Math.round(PRO_PRICE_INR_PAISE * (1 - coupon.percentOff / 100))
+  res.json({
+    ok: true,
+    code: coupon.code,
+    percentOff: coupon.percentOff,
+    label: coupon.label,
+    finalAmountPaise,
+    finalPriceUsd: Number((10 * (1 - coupon.percentOff / 100)).toFixed(2))
+  })
+})
+
+app.post('/api/v1/billing/create-order', requireFirebaseAuth, async (req: AuthedRequest, res) => {
+  const uid = req.uid
+  if (!uid) {
+    res.status(401).json({ ok: false, error: 'Authentication required.' })
+    return
+  }
+  const startTrial = Boolean(req.body?.startTrial)
+  const coupon = await resolveCoupon(req.body?.couponCode)
+  const discountPct = coupon?.percentOff || 0
+  const amountPaise = Math.round(PRO_PRICE_INR_PAISE * (1 - discountPct / 100))
+
+  // 7-day free trial or 100%-off coupon activates immediately with zero upfront charge
+  if (startTrial || amountPaise <= 0) {
+    const now = Date.now()
+    const trialEndsAtMs = startTrial ? now + 7 * 86_400_000 : undefined
+    const currentPeriodEndMs = startTrial ? now + 7 * 86_400_000 : now + 30 * 86_400_000
+    if (isFirebaseAdminReady()) {
+      await getAdminDb()
+        .doc(`users/${uid}/billing/plan`)
+        .set(
+          {
+            plan: 'pro',
+            status: startTrial ? 'trialing' : 'active',
+            trialEndsAtMs: trialEndsAtMs || null,
+            currentPeriodEndMs,
+            cancelAtPeriodEnd: false,
+            couponCode: coupon?.code || null,
+            monthlyTokenCap: PRO_MONTHLY_HOSTED_TOKENS,
+            updatedAtMs: now,
+            updatedAt: admin.firestore.FieldValue.serverTimestamp()
+          },
+          { merge: true }
+        )
+    }
+    res.json({
+      ok: true,
+      bypassedCheckout: true,
+      plan: 'pro',
+      status: startTrial ? 'trialing' : 'active',
+      trialEndsAtMs,
+      currentPeriodEndMs,
+      couponCode: coupon?.code || null
+    })
+    return
+  }
+
+  const keyId = (process.env.RAZORPAY_KEY_ID || '').trim()
+  const keySecret = (process.env.RAZORPAY_KEY_SECRET || '').trim()
+  if (!keyId || !keySecret) {
+    res.status(503).json({
+      ok: false,
+      error: 'Razorpay credentials (RAZORPAY_KEY_ID / RAZORPAY_KEY_SECRET) are not configured on the backend yet.'
+    })
+    return
+  }
+
+  try {
+    const authHeader = 'Basic ' + Buffer.from(`${keyId}:${keySecret}`).toString('base64')
+    const orderRes = await fetch('https://api.razorpay.com/v1/orders', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: authHeader
+      },
+      body: JSON.stringify({
+        amount: amountPaise,
+        currency: 'INR',
+        receipt: `frc_${uid.slice(0, 8)}_${Date.now()}`,
+        notes: {
+          uid,
+          plan: 'pro',
+          coupon: coupon?.code || ''
+        }
+      })
+    })
+    const orderData = (await orderRes.json()) as { id?: string; amount?: number; currency?: string; error?: { description?: string } }
+    if (!orderRes.ok || !orderData.id) {
+      res.status(502).json({ ok: false, error: orderData.error?.description || 'Failed to create Razorpay order.' })
+      return
+    }
+    res.json({
+      ok: true,
+      bypassedCheckout: false,
+      keyId,
+      orderId: orderData.id,
+      amount: orderData.amount,
+      currency: orderData.currency || 'INR',
+      couponCode: coupon?.code || null
+    })
+  } catch (err) {
+    res.status(502).json({ ok: false, error: err instanceof Error ? err.message : 'Razorpay error' })
+  }
+})
+
+app.post('/api/v1/billing/verify-payment', requireFirebaseAuth, async (req: AuthedRequest, res) => {
+  const uid = req.uid
+  const keySecret = (process.env.RAZORPAY_KEY_SECRET || '').trim()
+  if (!uid || !keySecret) {
+    res.status(400).json({ ok: false, error: 'Missing auth or Razorpay secret.' })
+    return
+  }
+  const orderId = String(req.body?.razorpay_order_id || '')
+  const paymentId = String(req.body?.razorpay_payment_id || '')
+  const signature = String(req.body?.razorpay_signature || '')
+  const expected = crypto
+    .createHmac('sha256', keySecret)
+    .update(`${orderId}|${paymentId}`)
+    .digest('hex')
+
+  if (!orderId || !paymentId || signature !== expected) {
+    res.status(400).json({ ok: false, error: 'Invalid payment signature.' })
+    return
+  }
+
+  const now = Date.now()
+  const currentPeriodEndMs = now + 30 * 86_400_000
+  if (isFirebaseAdminReady()) {
+    await getAdminDb()
+      .doc(`users/${uid}/billing/plan`)
+      .set(
+        {
+          plan: 'pro',
+          status: 'active',
+          cancelAtPeriodEnd: false,
+          currentPeriodEndMs,
+          razorpayOrderId: orderId,
+          razorpayPaymentId: paymentId,
+          monthlyTokenCap: PRO_MONTHLY_HOSTED_TOKENS,
+          updatedAtMs: now,
+          updatedAt: admin.firestore.FieldValue.serverTimestamp()
+        },
+        { merge: true }
+      )
+  }
+  res.json({ ok: true, plan: 'pro', status: 'active', currentPeriodEndMs })
+})
+
+app.post('/api/v1/billing/cancel', requireFirebaseAuth, async (req: AuthedRequest, res) => {
+  const uid = req.uid
+  if (!uid || !isFirebaseAdminReady()) {
+    res.status(400).json({ ok: false, error: 'Unable to cancel plan right now.' })
+    return
+  }
+  const ref = getAdminDb().doc(`users/${uid}/billing/plan`)
+  const snap = await ref.get()
+  const existing = snap.data() || {}
+  const periodEnd =
+    typeof existing.currentPeriodEndMs === 'number' && existing.currentPeriodEndMs > Date.now()
+      ? existing.currentPeriodEndMs
+      : Date.now()
+
+  await ref.set(
+    {
+      cancelAtPeriodEnd: true,
+      status: 'canceling',
+      currentPeriodEndMs: periodEnd,
+      monthlyTokenCap:
+        existing.plan === 'pro' ? PRO_MONTHLY_HOSTED_TOKENS : FREE_MONTHLY_HOSTED_TOKENS,
+      updatedAtMs: Date.now(),
+      updatedAt: admin.firestore.FieldValue.serverTimestamp()
+    },
+    { merge: true }
+  )
+  res.json({ ok: true, cancelAtPeriodEnd: true, currentPeriodEndMs: periodEnd })
 })
 
 app.listen(PORT, () => {

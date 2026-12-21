@@ -172,6 +172,19 @@ export const PLUGINS_CATALOG: PluginItem[] = [
     configHint: 'Pay-as-you-go or Local CUDA Worker'
   },
   {
+    id: 'sculta-3d',
+    name: 'Sculta 3D Engine (WASM)',
+    description: 'Bundled pure-Rust 3D modeling engine (~15ms cold start, zero GPU): declarative Sculta-Pipe, booleans, bevels, lint, studio PNG renders & GLB/OBJ/STL/STEP export',
+    category: '3D Generation & Assets',
+    iconBg: '#0D9488',
+    iconFg: '#FFFFFF',
+    iconLabel: 'SC',
+    repoOrProvider: 'github.com/garvit-arora/sculta',
+    installed: true,
+    verified: true,
+    configHint: 'Built-in WASM runtime — zero install or API key needed'
+  },
+  {
     id: 'polyhaven',
     name: 'Poly Haven 4K Library',
     description: 'Instant CC0 4K PBR materials, studio & outdoor HDRI skyboxes, and realistic environment props',
@@ -492,6 +505,18 @@ export const SKILLS_CATALOG: SkillItem[] = [
     author: 'Fusion GPU',
     iconBg: '#14272E',
     iconLabel: 'XP'
+  },
+  {
+    id: 'skill-photoreal-3d-20',
+    name: 'Photoreal 3D Ecosystem (20 Repos)',
+    description: 'Curated 20-repo open-source 3D stack: Blender MCP, three-gpu-pathtracer, OIDN, TRELLIS.2, PartCrafter, FreeCAD, CadQuery, MPFB2, Material Maker, MaterialX, COLMAP, SuperSplat & model-viewer',
+    category: 'Rendering',
+    enabled: true,
+    promptSnippet: 'Load @Skill:photoreal-3d-ecosystem-20 and choose the best open-source 3D repo/tool for photoreal lighting, CAD, PBR materials, or rigged characters',
+    stars: '230k+',
+    author: 'Open Source 3D',
+    iconBg: '#142A27',
+    iconLabel: '3D'
   }
 ]
 

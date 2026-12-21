@@ -1,6 +1,6 @@
 {
   "name": "frictioneer",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Frictioneer — Agentic 3D Game Builder IDE with Live Unity 6 Viewport and Heavy Physics",
   "author": "Frictioneer",
   "main": "./out/main/index.js",
@@ -11,7 +11,8 @@
     "typecheck:node": "tsc --noEmit -p tsconfig.node.json --composite false",
     "typecheck:web": "tsc --noEmit -p tsconfig.web.json --composite false",
     "typecheck": "npm run typecheck:node && npm run typecheck:web",
-    "dist:win": "npm run build && electron-builder --win --x64"
+    "dist:win": "npm run build && electron-builder --win --x64",
+    "dist:store": "npm run build && electron-builder --win appx --x64"
   },
   "build": {
     "appId": "com.frictioneer.ide",
@@ -49,6 +50,15 @@
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
       "shortcutName": "Frictioneer"
+    },
+    "appx": {
+      "applicationId": "Frictioneer",
+      "displayName": "Frictioneer",
+      "identityName": "GenomeLabs.Frictioneer",
+      "publisher": "CN=52CBE8DE-3585-474A-9288-056F3839A5F2",
+      "publisherDisplayName": "Genome Labs",
+      "backgroundColor": "#0A0A0B",
+      "artifactName": "Frictioneer-Store-${version}.appx"
     }
   },
   "dependencies": {

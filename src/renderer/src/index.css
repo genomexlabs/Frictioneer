@@ -199,15 +199,17 @@ pre,
   animation: dither-spark-float 16s ease-in-out infinite alternate;
 }
 
-/* Cobalt Blue Pixel-Dithered Corner Accent (Matches Screenshot 2 Model Card) */
+/* Cobalt Blue Pixel-Dithered Corner Accent */
 .dither-accent-corner {
+  z-index: 0;
+  opacity: 0.68;
   background-image:
-    radial-gradient(rgba(var(--accent-rgb), 0.72) 1.15px, transparent 1.15px),
-    radial-gradient(rgba(var(--accent-rgb), 0.35) 1px, transparent 1px);
+    radial-gradient(rgba(var(--accent-rgb), 0.44) 1.1px, transparent 1.1px),
+    radial-gradient(rgba(var(--accent-rgb), 0.22) 1px, transparent 1px);
   background-size: 4px 4px, 6px 6px;
   background-position: 0 0, 2px 2px;
-  mask-image: radial-gradient(ellipse 90% 95% at 92% 0%, #000 0%, rgba(0, 0, 0, 0.45) 48%, transparent 82%);
-  -webkit-mask-image: radial-gradient(ellipse 90% 95% at 92% 0%, #000 0%, rgba(0, 0, 0, 0.45) 48%, transparent 82%);
+  mask-image: radial-gradient(ellipse 88% 92% at 94% 0%, #000 0%, rgba(0, 0, 0, 0.4) 46%, transparent 80%);
+  -webkit-mask-image: radial-gradient(ellipse 88% 92% at 94% 0%, #000 0%, rgba(0, 0, 0, 0.4) 46%, transparent 80%);
 }
 
 /* Pixel-Dithered Reasoning Slider Fill (Matches Screenshot 2 Slider) */

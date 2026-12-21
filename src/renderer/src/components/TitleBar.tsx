@@ -124,10 +124,10 @@ export const TitleBar: React.FC = () => {
             <div
               key={tab.id}
               onClick={() => setActiveTopTab(tab.id)}
-              className={`group app-no-drag h-[30px] min-w-[142px] max-w-[208px] px-2.5 rounded-[7px] flex items-center gap-2 text-[12.5px] cursor-pointer transition-all border ${
+              className={`group app-no-drag h-[29px] min-w-[138px] max-w-[214px] px-3 rounded-full flex items-center gap-2 text-[12.5px] cursor-pointer transition-all border ${
                 active
-                  ? 'bg-[#1B1B20] text-[#F1F1F4] border-white/[0.09] shadow-[0_1px_2px_rgba(0,0,0,0.4)]'
-                  : 'bg-[#131317]/70 text-[#8B8B96] border-transparent hover:bg-[#18181D] hover:text-[#D4D4DC]'
+                  ? 'bg-[#25262C] text-[#F4F4F6] border-white/[0.11] shadow-[0_2px_8px_rgba(0,0,0,0.42)]'
+                  : 'bg-[#191A1F] text-[#9A9AA6] border-white/[0.04] hover:bg-[#23242A] hover:text-[#EFEFF4] hover:border-white/[0.08]'
               }`}
             >
               {tab.kind === 'explore' ? (
@@ -140,17 +140,17 @@ export const TitleBar: React.FC = () => {
                 <Monitor className="w-[13px] h-[13px] shrink-0 text-[#9B9BA8]" />
               )}
               <span className="truncate flex-1 font-medium tracking-[-0.01em]">{tab.title}</span>
-              {topTabs.length > 1 && (
-                <button
-                  onClick={(e) => {
-                    e.stopPropagation()
-                    closeTopTab(tab.id)
-                  }}
-                  className="opacity-0 group-hover:opacity-100 w-4 h-4 rounded flex items-center justify-center text-[#787884] hover:text-white hover:bg-white/[0.08] transition-all"
-                >
-                  <X className="w-3 h-3" />
-                </button>
-              )}
+              <button
+                type="button"
+                title="Close tab"
+                onClick={(e) => {
+                  e.stopPropagation()
+                  closeTopTab(tab.id)
+                }}
+                className="opacity-0 group-hover:opacity-100 w-4 h-4 rounded-full flex items-center justify-center text-[#8A8A96] hover:text-white hover:bg-white/[0.12] transition-all shrink-0"
+              >
+                <X className="w-3 h-3" />
+              </button>
             </div>
           )
         })}
