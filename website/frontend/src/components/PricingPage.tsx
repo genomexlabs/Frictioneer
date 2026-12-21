@@ -247,6 +247,28 @@ export const PricingPage: React.FC = () => {
         throw new Error('Could not load Razorpay Checkout script.')
       }
 
+      const revertToFree = async (reason: string) => {
+        try {
+          await setDoc(
+            doc(db, 'users', user.uid, 'billing', 'plan'),
+            {
+              plan: 'free',
+              status: 'active',
+              cancelAtPeriodEnd: false,
+              currentPeriodEndMs: null,
+              trialEndsAtMs: null,
+              monthlyTokenCap: 1_000_000,
+              updatedAtMs: Date.now(),
+              updatedAt: serverTimestamp()
+            },
+            { merge: true }
+          )
+        } catch {
+          // ignore if rules block client write
+        }
+        setCheckoutError(reason)
+      }
+
       const rzp = new window.Razorpay({
         key: orderData.keyId || import.meta.env.VITE_RAZORPAY_KEY_ID,
         amount: orderData.amount,
@@ -258,6 +280,11 @@ export const PricingPage: React.FC = () => {
         order_id: orderData.orderId,
         prefill: { email: user.email || '', name: user.displayName || '' },
         theme: { color: '#2DB4FF' },
+        modal: {
+          ondismiss: () => {
+            revertToFree('Payment was cancelled before completion. Your subscription remains on Free.')
+          }
+        },
         handler: async (resp: Record<string, string>) => {
           try {
             const vRes = await fetch(`${BACKEND_URL}/api/v1/billing/verify-payment`, {
@@ -270,16 +297,29 @@ export const PricingPage: React.FC = () => {
             })
             const vData = await vRes.json()
             if (!vRes.ok || !vData.ok) {
-              setCheckoutError(vData?.error || 'Payment verification failed.')
+              await revertToFree(
+                vData?.error || 'Payment verification failed — subscription cancelled and reverted to Free.'
+              )
               return
             }
             setCheckoutSuccess(
-              'Payment verified! Pro is now active on your account and synced to Frictioneer IDE.'
+              'Payment successful! Pro is now active on your account and synced to Frictioneer IDE.'
             )
           } catch (err) {
-            setCheckoutError(err instanceof Error ? err.message : 'Verification error.')
+            await revertToFree(
+              err instanceof Error
+                ? `${err.message} — subscription cancelled.`
+                : 'Verification failed — subscription cancelled.'
+            )
           }
         }
+      }) as {
+        open: () => void
+        on?: (event: string, cb: (res: { error?: { description?: string } }) => void) => void
+      }
+      rzp.on?.('payment.failed', (failure) => {
+        const desc = failure?.error?.description || 'Payment failed.'
+        revertToFree(`${desc} Subscription cancelled — your account remains on Free.`)
       })
       rzp.open()
     } catch (err) {
