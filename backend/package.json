@@ -12,11 +12,13 @@
   },
   "dependencies": {
     "cors": "^2.8.5",
+    "dodopayments": "^2.68.0",
     "dotenv": "^16.4.7",
     "express": "^4.21.2",
     "firebase-admin": "^13.2.0",
     "helmet": "^8.1.0",
-    "resend": "^6.45.0"
+    "resend": "^6.45.0",
+    "standardwebhooks": "^1.4.2"
   },
   "devDependencies": {
     "@types/cors": "^2.8.17",

@@ -56,6 +56,8 @@ function loadRazorpayScript(): Promise<boolean> {
 export const CheckoutPage: React.FC = () => {
   const initialParams = new URLSearchParams(window.location.search)
   const initialCycle = initialParams.get('cycle') === 'yearly' ? 'yearly' : 'monthly'
+  const returnedStatus = initialParams.get('status')
+  const returnedProvider = initialParams.get('provider')
 
   const [user, setUser] = useState<User | null>(null)
   const [authReady, setAuthReady] = useState(false)
@@ -72,8 +74,17 @@ export const CheckoutPage: React.FC = () => {
   const [couponBusy, setCouponBusy] = useState(false)
 
   const [busy, setBusy] = useState(false)
-  const [error, setError] = useState<string | null>(null)
-  const [success, setSuccess] = useState<string | null>(null)
+  const [dodoBusy, setDodoBusy] = useState(false)
+  const [error, setError] = useState<string | null>(
+    returnedStatus === 'failed' || returnedStatus === 'cancelled'
+      ? 'Payment was cancelled or did not complete. Your account remains on Free.'
+      : null
+  )
+  const [success, setSuccess] = useState<string | null>(
+    returnedStatus === 'succeeded' && returnedProvider === 'dodo'
+      ? 'Payment received via Dodo Payments! Your Pro plan is activating and syncing to Frictioneer IDE.'
+      : null
+  )
 
   useEffect(() => {
     let unsubPlan: (() => void) | undefined
@@ -154,6 +165,46 @@ export const CheckoutPage: React.FC = () => {
     } else {
       setAppliedCoupon(null)
       setCouponMsg(`Coupon "${code}" is invalid or expired.`)
+    }
+  }
+
+  const handlePayWithDodo = async () => {
+    if (!user || dodoBusy || busy) return
+    setDodoBusy(true)
+    setError(null)
+    setSuccess(null)
+    try {
+      const idToken = await user.getIdToken()
+      const res = await fetch(`${BACKEND_URL}/api/v1/billing/dodo/create-checkout`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${idToken}`
+        },
+        body: JSON.stringify({
+          billingCycle,
+          couponCode: appliedCoupon?.code || undefined,
+          email: user.email || undefined,
+          name: user.displayName || undefined,
+          returnUrl: `${window.location.origin}/checkout?status=succeeded&provider=dodo&cycle=${billingCycle}`
+        })
+      })
+      const data = await res.json()
+      if (!res.ok) {
+        throw new Error(data?.error || 'Could not start Dodo Payments checkout.')
+      }
+      if (data.bypassedCheckout) {
+        setSuccess('100%-off coupon applied! Pro is now active on your account.')
+        return
+      }
+      if (!data.checkoutUrl) {
+        throw new Error('Dodo Payments did not return a checkout URL.')
+      }
+      window.location.href = data.checkoutUrl
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Dodo Payments checkout failed.')
+    } finally {
+      setDodoBusy(false)
     }
   }
 
@@ -415,7 +466,7 @@ export const CheckoutPage: React.FC = () => {
                 <h2 className="text-[19px] font-semibold text-white">Order summary</h2>
                 <span className="inline-flex items-center gap-1.5 text-[11px] font-mono text-[#4AC8FF] px-2.5 py-1 rounded-full bg-[#2DB4FF]/10 border border-[#2DB4FF]/25">
                   <ShieldCheck className="w-3.5 h-3.5" />
-                  Razorpay Secured
+                  Secure Checkout
                 </span>
               </div>
 
@@ -499,21 +550,36 @@ export const CheckoutPage: React.FC = () => {
                 </div>
               )}
 
-              <button
-                type="button"
-                disabled={busy}
-                onClick={handlePayWithRazorpay}
-                className="w-full h-[46px] rounded-full bg-gradient-to-b from-[#4AC8FF] to-[#1FA0EE] hover:brightness-110 text-white text-[14px] font-semibold shadow-[0_8px_24px_rgba(45,180,255,0.3)] transition-all disabled:opacity-50"
-              >
-                {busy
-                  ? 'Opening Razorpay…'
-                  : finalUsd === 0
-                  ? 'Claim Pro ($0.00)'
-                  : `Pay ₹${finalInr} with Razorpay`}
-              </button>
+              <div className="space-y-2.5">
+                <button
+                  type="button"
+                  disabled={busy || dodoBusy}
+                  onClick={handlePayWithDodo}
+                  className="w-full h-[46px] rounded-full bg-gradient-to-b from-[#4AC8FF] to-[#1FA0EE] hover:brightness-110 text-white text-[14px] font-semibold shadow-[0_8px_24px_rgba(45,180,255,0.3)] transition-all disabled:opacity-50"
+                >
+                  {dodoBusy
+                    ? 'Redirecting to Dodo Payments…'
+                    : finalUsd === 0
+                    ? 'Claim Pro ($0.00)'
+                    : `Pay $${finalUsd.toFixed(2)} with Dodo Payments`}
+                </button>
+
+                <button
+                  type="button"
+                  disabled={busy || dodoBusy}
+                  onClick={handlePayWithRazorpay}
+                  className="w-full h-[42px] rounded-full bg-[#16181F] hover:bg-[#1F222C] border border-white/[0.12] text-[#E4E7EE] text-[13px] font-medium transition-colors disabled:opacity-50"
+                >
+                  {busy
+                    ? 'Opening Razorpay…'
+                    : finalUsd === 0
+                    ? 'Claim Pro with coupon ($0.00)'
+                    : `Pay ₹${finalInr} with Razorpay (UPI / India)`}
+                </button>
+              </div>
 
               <p className="text-[11.5px] text-[#7E828E] text-center leading-relaxed">
-                Payments are processed securely by Razorpay. Your subscription syncs to Frictioneer IDE using your signed-in account. If payment fails or is cancelled, your account stays on Free.
+                Processed securely by Dodo Payments (global cards, Apple Pay, Google Pay) or Razorpay (UPI & India). Your plan syncs to Frictioneer IDE automatically after payment.
               </p>
             </div>
           </div>

@@ -5,6 +5,8 @@ import helmet from 'helmet'
 import crypto from 'crypto'
 import admin from 'firebase-admin'
 import { Resend } from 'resend'
+import DodoPayments from 'dodopayments'
+import { Webhook } from 'standardwebhooks'
 import {
   getAdminDb,
   isFirebaseAdminReady,
@@ -28,6 +30,137 @@ app.use(
     credentials: true
   })
 )
+
+/**
+ * POST /api/v1/billing/dodo/webhook
+ * Must be registered BEFORE express.json() so Standard Webhooks signature verification
+ * runs against the exact raw request body.
+ */
+const processedDodoWebhookIds = new Set<string>()
+
+app.post(
+  '/api/v1/billing/dodo/webhook',
+  express.raw({ type: 'application/json' }),
+  async (req, res) => {
+    const secret = (process.env.DODO_PAYMENTS_WEBHOOK_KEY || '').trim()
+    if (!secret) {
+      res.status(503).json({ error: 'DODO_PAYMENTS_WEBHOOK_KEY is not configured.' })
+      return
+    }
+
+    const webhookId = String(req.headers['webhook-id'] || '')
+    const webhookSignature = String(req.headers['webhook-signature'] || '')
+    const webhookTimestamp = String(req.headers['webhook-timestamp'] || '')
+    const rawBody = Buffer.isBuffer(req.body) ? req.body.toString('utf8') : String(req.body || '')
+
+    let event: {
+      type?: string
+      data?: {
+        payment_id?: string
+        subscription_id?: string
+        customer?: { email?: string }
+        metadata?: Record<string, string | undefined>
+        next_billing_date?: string
+      }
+    }
+
+    try {
+      const wh = new Webhook(secret)
+      event = wh.verify(rawBody, {
+        'webhook-id': webhookId,
+        'webhook-signature': webhookSignature,
+        'webhook-timestamp': webhookTimestamp
+      }) as typeof event
+    } catch {
+      res.status(401).json({ error: 'Invalid Dodo webhook signature.' })
+      return
+    }
+
+    // Basic idempotency against duplicate retries
+    if (webhookId) {
+      if (processedDodoWebhookIds.has(webhookId)) {
+        res.status(200).json({ received: true, duplicate: true })
+        return
+      }
+      processedDodoWebhookIds.add(webhookId)
+      if (processedDodoWebhookIds.size > 5000) {
+        const first = processedDodoWebhookIds.values().next().value
+        if (first) processedDodoWebhookIds.delete(first)
+      }
+    }
+
+    const eventType = String(event.type || '')
+    const data = event.data || {}
+    const uid = String(data.metadata?.uid || '').trim()
+    const billingCycle = data.metadata?.billingCycle === 'yearly' ? 'yearly' : 'monthly'
+
+    if (uid && isFirebaseAdminReady()) {
+      const planRef = getAdminDb().doc(`users/${uid}/billing/plan`)
+      const now = Date.now()
+      const periodEndMs = data.next_billing_date
+        ? Date.parse(data.next_billing_date) || now + (billingCycle === 'yearly' ? 365 : 30) * 86_400_000
+        : now + (billingCycle === 'yearly' ? 365 : 30) * 86_400_000
+
+      try {
+        if (
+          eventType === 'payment.succeeded' ||
+          eventType === 'subscription.active' ||
+          eventType === 'subscription.renewed'
+        ) {
+          await planRef.set(
+            {
+              plan: 'pro',
+              status: 'active',
+              provider: 'dodo',
+              billingCycle,
+              cancelAtPeriodEnd: false,
+              currentPeriodEndMs: periodEndMs,
+              trialEndsAtMs: null,
+              dodoPaymentId: data.payment_id || null,
+              dodoSubscriptionId: data.subscription_id || null,
+              couponCode: data.metadata?.couponCode || null,
+              monthlyTokenCap: PRO_MONTHLY_HOSTED_TOKENS,
+              updatedAtMs: now,
+              updatedAt: admin.firestore.FieldValue.serverTimestamp()
+            },
+            { merge: true }
+          )
+        } else if (eventType === 'subscription.cancelled') {
+          await planRef.set(
+            {
+              cancelAtPeriodEnd: true,
+              status: 'canceling',
+              provider: 'dodo',
+              updatedAtMs: now,
+              updatedAt: admin.firestore.FieldValue.serverTimestamp()
+            },
+            { merge: true }
+          )
+        } else if (eventType === 'subscription.expired' || eventType === 'payment.failed') {
+          await planRef.set(
+            {
+              plan: 'free',
+              status: 'active',
+              provider: 'dodo',
+              cancelAtPeriodEnd: false,
+              currentPeriodEndMs: null,
+              trialEndsAtMs: null,
+              monthlyTokenCap: FREE_MONTHLY_HOSTED_TOKENS,
+              updatedAtMs: now,
+              updatedAt: admin.firestore.FieldValue.serverTimestamp()
+            },
+            { merge: true }
+          )
+        }
+      } catch (err) {
+        console.error('[Dodo Webhook] Firestore update failed:', err)
+      }
+    }
+
+    res.status(200).json({ received: true })
+  }
+)
+
 app.use(express.json({ limit: '25mb' }))
 
 /**
@@ -847,6 +980,126 @@ app.post('/api/v1/billing/cancel', requireFirebaseAuth, async (req: AuthedReques
     { merge: true }
   )
   res.json({ ok: true, cancelAtPeriodEnd: true, currentPeriodEndMs: periodEnd })
+})
+
+// =========================================================================
+// Dodo Payments Checkout Session (global cards / Apple Pay / Google Pay)
+// =========================================================================
+function getDodoClient(): DodoPayments | null {
+  const apiKey = (process.env.DODO_PAYMENTS_API_KEY || '').trim()
+  if (!apiKey) return null
+  const env =
+    (process.env.DODO_PAYMENTS_ENV || 'test_mode').trim() === 'live_mode'
+      ? 'live_mode'
+      : 'test_mode'
+  return new DodoPayments({
+    bearerToken: apiKey,
+    environment: env
+  })
+}
+
+app.post('/api/v1/billing/dodo/create-checkout', requireFirebaseAuth, async (req: AuthedRequest, res) => {
+  const uid = req.uid
+  if (!uid) {
+    res.status(401).json({ ok: false, error: 'Authentication required.' })
+    return
+  }
+
+  const client = getDodoClient()
+  if (!client) {
+    res.status(503).json({
+      ok: false,
+      error: 'Dodo Payments (DODO_PAYMENTS_API_KEY) is not configured on the backend yet.'
+    })
+    return
+  }
+
+  const billingCycle = req.body?.billingCycle === 'yearly' ? 'yearly' : 'monthly'
+  const productId = (
+    billingCycle === 'yearly'
+      ? process.env.DODO_PRO_YEARLY_PRODUCT_ID || process.env.DODO_PRO_PRODUCT_ID
+      : process.env.DODO_PRO_MONTHLY_PRODUCT_ID || process.env.DODO_PRO_PRODUCT_ID
+  )?.trim()
+
+  if (!productId) {
+    res.status(503).json({
+      ok: false,
+      error:
+        'Dodo product ID is not configured (set DODO_PRO_MONTHLY_PRODUCT_ID / DODO_PRO_YEARLY_PRODUCT_ID or DODO_PRO_PRODUCT_ID on Render).'
+    })
+    return
+  }
+
+  const coupon = await resolveCoupon(req.body?.couponCode)
+  const customerEmail = String(req.body?.email || '').trim() || undefined
+  const customerName = String(req.body?.name || '').trim() || undefined
+  const returnUrl = String(
+    req.body?.returnUrl || 'https://frictioneer.vercel.app/checkout?status=succeeded&provider=dodo'
+  ).trim()
+
+  // Only a valid 100%-off coupon activates immediately with zero upfront charge.
+  if (coupon && coupon.percentOff >= 100) {
+    const now = Date.now()
+    const currentPeriodEndMs = now + (billingCycle === 'yearly' ? 365 : 30) * 86_400_000
+    if (isFirebaseAdminReady()) {
+      await getAdminDb()
+        .doc(`users/${uid}/billing/plan`)
+        .set(
+          {
+            plan: 'pro',
+            status: 'active',
+            provider: 'dodo',
+            billingCycle,
+            trialEndsAtMs: null,
+            currentPeriodEndMs,
+            cancelAtPeriodEnd: false,
+            couponCode: coupon.code,
+            monthlyTokenCap: PRO_MONTHLY_HOSTED_TOKENS,
+            updatedAtMs: now,
+            updatedAt: admin.firestore.FieldValue.serverTimestamp()
+          },
+          { merge: true }
+        )
+    }
+    res.json({
+      ok: true,
+      bypassedCheckout: true,
+      plan: 'pro',
+      status: 'active',
+      currentPeriodEndMs,
+      couponCode: coupon.code
+    })
+    return
+  }
+
+  try {
+    const session = await client.checkoutSessions.create({
+      product_cart: [{ product_id: productId, quantity: 1 }],
+      customer: customerEmail ? { email: customerEmail, name: customerName } : undefined,
+      return_url: returnUrl,
+      metadata: {
+        uid,
+        plan: 'pro',
+        billingCycle,
+        couponCode: coupon?.code || ''
+      }
+    })
+    if (!session.checkout_url) {
+      res.status(502).json({ ok: false, error: 'Dodo Payments did not return a checkout URL.' })
+      return
+    }
+    res.json({
+      ok: true,
+      sessionId: session.session_id,
+      checkoutUrl: session.checkout_url
+    })
+  } catch (err) {
+    console.error('[Dodo Checkout] failed:', err)
+    res.status(502).json({
+      ok: false,
+      error: err instanceof Error ? err.message : 'Failed to create Dodo Payments checkout session.'
+    })
+  }
 })
 
 app.listen(PORT, () => {
