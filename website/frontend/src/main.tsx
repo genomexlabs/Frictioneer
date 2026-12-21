@@ -3,6 +3,7 @@ import ReactDOM from 'react-dom/client'
 import App from './App'
 import { PrivacyPage } from './components/PrivacyPage'
 import { PricingPage } from './components/PricingPage'
+import { LoginPage } from './components/LoginPage'
 import './index.css'
 
 const FRICTIONEER_ASCII = [
@@ -78,9 +79,18 @@ if (!(window as unknown as { __frictioneerBanner?: boolean }).__frictioneerBanne
 const path = window.location.pathname.replace(/\/+$/, '').toLowerCase()
 const isPrivacyRoute = path === '/privacy' || path === '/privacy-policy'
 const isPricingRoute = path === '/pricing'
+const isLoginRoute = path === '/login' || path === '/signin'
 
 ReactDOM.createRoot(document.getElementById('root') as HTMLElement).render(
   <React.StrictMode>
-    {isPrivacyRoute ? <PrivacyPage /> : isPricingRoute ? <PricingPage /> : <App />}
+    {isPrivacyRoute ? (
+      <PrivacyPage />
+    ) : isLoginRoute ? (
+      <LoginPage />
+    ) : isPricingRoute ? (
+      <PricingPage />
+    ) : (
+      <App />
+    )}
   </React.StrictMode>
 )

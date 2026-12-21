@@ -108,21 +108,22 @@ export const PricingPage: React.FC = () => {
   const [checkoutError, setCheckoutError] = useState<string | null>(null)
 
   useEffect(() => {
+    const wantsCheckout = new URLSearchParams(window.location.search).get('checkout') === 'pro'
     return onAuthStateChanged(auth, (u) => {
       setUser(u)
-      if (u && authModalOpen) {
-        setAuthModalOpen(false)
+      if (u && wantsCheckout) {
         setCheckoutOpen(true)
+        window.history.replaceState({}, '', '/pricing')
       }
     })
-  }, [authModalOpen])
+  }, [])
 
   const openProCheckout = (withTrial = true) => {
     setStartTrial(withTrial)
     setCheckoutSuccess(null)
     setCheckoutError(null)
     if (!user) {
-      setAuthModalOpen(true)
+      window.location.href = '/login?next=/pricing%3Fcheckout%3Dpro'
     } else {
       setCheckoutOpen(true)
     }
@@ -322,13 +323,12 @@ export const PricingPage: React.FC = () => {
                 </button>
               </div>
             ) : (
-              <button
-                type="button"
-                onClick={() => setAuthModalOpen(true)}
-                className="h-[32px] px-4 rounded-full bg-white text-[#0a0a0b] text-[12px] font-semibold hover:bg-[#e5e5eb] transition-colors"
+              <a
+                href="/login?next=/pricing"
+                className="h-[32px] px-4 rounded-full bg-white text-[#0a0a0b] text-[12px] font-semibold hover:bg-[#e5e5eb] inline-flex items-center transition-colors"
               >
                 Sign in
-              </button>
+              </a>
             )}
           </div>
         </div>
