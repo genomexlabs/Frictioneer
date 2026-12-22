@@ -269,7 +269,7 @@ export const CheckoutPage: React.FC = () => {
               cancelAtPeriodEnd: false,
               currentPeriodEndMs: null,
               trialEndsAtMs: null,
-              monthlyTokenCap: 1_000_000,
+              monthlyTokenCap: 100_000_000,
               updatedAtMs: Date.now(),
               updatedAt: serverTimestamp()
             },

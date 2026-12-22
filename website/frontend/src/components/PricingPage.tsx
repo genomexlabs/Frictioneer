@@ -329,7 +329,7 @@ export const PricingPage: React.FC = () => {
               cancelAtPeriodEnd: false,
               currentPeriodEndMs: null,
               trialEndsAtMs: null,
-              monthlyTokenCap: 1_000_000,
+              monthlyTokenCap: 100_000_000,
               updatedAtMs: Date.now(),
               updatedAt: serverTimestamp()
             },
@@ -533,7 +533,7 @@ export const PricingPage: React.FC = () => {
               <FeatureRow icon={<KeyRound className="w-4 h-4" />} label="Unlimited BYOK API keys" />
               <FeatureRow icon={<Layers className="w-4 h-4" />} label="Built-in Sculta 3D WASM" />
               <FeatureRow icon={<Workflow className="w-4 h-4" />} label="Context Harness (1K Map)" />
-              <FeatureRow icon={<Cpu className="w-4 h-4" />} label="1M hosted free-model tokens" />
+              <FeatureRow icon={<Cpu className="w-4 h-4" />} label="100M hosted free-model tokens" />
               <FeatureRow icon={<Headphones className="w-4 h-4" />} label="Community support" />
             </ul>
           </div>
@@ -689,7 +689,7 @@ export const PricingPage: React.FC = () => {
               </thead>
               <tbody className="divide-y divide-white/[0.06] text-[13.5px]">
                 {[
-                  { label: 'Monthly hosted tokens', free: '1M', pro: '5M', ent: 'Custom' },
+                  { label: 'Monthly hosted tokens', free: '100M', pro: '5M', ent: 'Custom' },
                   { label: 'Unlimited BYOK API keys', free: true, pro: true, ent: true },
                   { label: 'Sculta 3D WASM modeling engine', free: true, pro: true, ent: true },
                   { label: 'Unity 6 Bridge & Auto-Scene Builder', free: true, pro: true, ent: true },

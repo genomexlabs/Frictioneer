@@ -760,7 +760,7 @@ const BUILTIN_COUPONS: Record<string, { percentOff: number; label: string }> = {
 const PRO_PRICE_INR_PAISE = 84900 // ~ $10/mo in INR paise (sustainable test & live tier)
 const PRO_YEARLY_INR_PAISE = 67900 // ~ $8/mo billed yearly in INR paise
 const PRO_MONTHLY_HOSTED_TOKENS = 5_000_000
-const FREE_MONTHLY_HOSTED_TOKENS = 1_000_000
+const FREE_MONTHLY_HOSTED_TOKENS = 100_000_000
 
 async function resolveCoupon(rawCode?: string): Promise<{
   valid: boolean

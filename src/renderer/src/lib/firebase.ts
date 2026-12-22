@@ -312,7 +312,7 @@ export async function ensureUserBillingPlan(uid: string): Promise<UserBillingPla
     plan: 'free',
     status: 'active',
     cancelAtPeriodEnd: false,
-    monthlyTokenCap: 1_000_000,
+    monthlyTokenCap: 100_000_000,
     updatedAtMs: Date.now()
   }
   if (!uid) return fallback
@@ -333,7 +333,7 @@ export async function ensureUserBillingPlan(uid: string): Promise<UserBillingPla
         cancelAtPeriodEnd: false,
         currentPeriodEndMs: null,
         trialEndsAtMs: null,
-        monthlyTokenCap: 1_000_000,
+        monthlyTokenCap: 100_000_000,
         updatedAtMs: Date.now()
       }
       await setDoc(ref, { ...downgraded, updatedAt: serverTimestamp() }, { merge: true })
@@ -351,7 +351,7 @@ export async function ensureUserBillingPlan(uid: string): Promise<UserBillingPla
           ? d.monthlyTokenCap
           : d.plan === 'pro'
           ? 5_000_000
-          : 1_000_000,
+          : 100_000_000,
       updatedAtMs: typeof d.updatedAtMs === 'number' ? d.updatedAtMs : Date.now()
     }
   } catch {
@@ -377,7 +377,7 @@ export function subscribeUserBillingPlan(
             plan: 'free',
             status: 'active',
             cancelAtPeriodEnd: false,
-            monthlyTokenCap: 1_000_000,
+            monthlyTokenCap: 100_000_000,
             updatedAtMs: Date.now()
           })
           return
@@ -394,7 +394,7 @@ export function subscribeUserBillingPlan(
               ? d.monthlyTokenCap
               : d.plan === 'pro'
               ? 5_000_000
-              : 1_000_000,
+              : 100_000_000,
           updatedAtMs: typeof d.updatedAtMs === 'number' ? d.updatedAtMs : Date.now()
         })
       },

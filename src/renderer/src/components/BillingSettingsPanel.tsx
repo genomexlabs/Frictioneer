@@ -71,7 +71,7 @@ export const BillingSettingsPanel: React.FC = () => {
 
   const plan = billingPlan?.plan || 'free'
   const status = billingPlan?.status || 'active'
-  const cap = billingPlan?.monthlyTokenCap || (plan === 'pro' ? 5_000_000 : 1_000_000)
+  const cap = billingPlan?.monthlyTokenCap || (plan === 'pro' ? 5_000_000 : 100_000_000)
 
   const totalUsed = useMemo(
     () => threads.reduce((acc, t) => acc + Math.max(0, t.tokensUsed || 0), 0),
@@ -271,7 +271,7 @@ export const BillingSettingsPanel: React.FC = () => {
             'Built-in Sculta 3D WASM & Unity 6 Bridge',
             'Aider + Cline + Cursor Context Harness',
             'Real-time shared sessions (view / queue / steer)',
-            plan === 'free' ? '1M monthly hosted router token cap' : '5M monthly hosted fast-model tokens',
+            plan === 'free' ? '100M monthly hosted router token cap' : '5M monthly hosted fast-model tokens',
             plan === 'free' ? 'Upgrade anytime with 7-day free trial' : 'Cancel anytime — keeps access until period end'
           ].map((feat) => (
             <div key={feat} className="flex items-center gap-2.5 py-1">

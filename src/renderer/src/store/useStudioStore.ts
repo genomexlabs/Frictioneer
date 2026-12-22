@@ -606,7 +606,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     plan: 'free',
     status: 'active',
     cancelAtPeriodEnd: false,
-    monthlyTokenCap: 1_000_000,
+    monthlyTokenCap: 100_000_000,
     updatedAtMs: Date.now()
   },
   setAuthUser: (user) => {
