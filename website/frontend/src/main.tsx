@@ -5,6 +5,7 @@ import { PrivacyPage } from './components/PrivacyPage'
 import { PricingPage } from './components/PricingPage'
 import { LoginPage } from './components/LoginPage'
 import { CheckoutPage } from './components/CheckoutPage'
+import { DownloadsPage } from './components/DownloadsPage'
 import './index.css'
 
 const FRICTIONEER_ASCII = [
@@ -82,6 +83,7 @@ const isPrivacyRoute = path === '/privacy' || path === '/privacy-policy'
 const isPricingRoute = path === '/pricing'
 const isLoginRoute = path === '/login' || path === '/signin'
 const isCheckoutRoute = path === '/checkout'
+const isDownloadsRoute = path === '/downloads' || path === '/download'
 
 ReactDOM.createRoot(document.getElementById('root') as HTMLElement).render(
   <React.StrictMode>
@@ -91,6 +93,8 @@ ReactDOM.createRoot(document.getElementById('root') as HTMLElement).render(
       <LoginPage />
     ) : isCheckoutRoute ? (
       <CheckoutPage />
+    ) : isDownloadsRoute ? (
+      <DownloadsPage />
     ) : isPricingRoute ? (
       <PricingPage />
     ) : (

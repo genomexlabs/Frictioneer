@@ -18,11 +18,13 @@ import {
   Lock,
   Mic,
   ChevronDown,
+  Download,
   Gauge,
   Zap
 } from 'lucide-react'
 import { useFormspark } from '@formspark/use-formspark'
 import HalftoneWordmarkFooter from './components/ui/halftone-wordmark-footer'
+import { MicrosoftStoreBadge } from './components/ui/MicrosoftStoreBadge'
 import {
   enqueueWaitlistSubmission,
   flushWaitlistQueue,
@@ -32,6 +34,7 @@ import {
 
 // Form ID comes from the environment (Vercel: VITE_FORMSPARK_FORM_ID). Never hardcoded.
 const FORMSPARK_FORM_ID = import.meta.env.VITE_FORMSPARK_FORM_ID || ''
+const MS_STORE_URL = (import.meta.env.VITE_MS_STORE_URL || '').trim()
 import {
   type WaitlistEntry,
   type WaitlistRole,
@@ -533,21 +536,17 @@ export const App: React.FC = () => {
                 </span>
               </button>
 
-              <button
-                onClick={scrollToWaitlistInput}
+              <a
+                href="/downloads"
                 className="group inline-flex items-center gap-1.5 sm:gap-2.5 text-white shrink-0"
               >
                 <span className="font-cond font-black italic text-[14px] sm:text-[28px] leading-none whitespace-nowrap">
-                  {waitlistEntry ? 'ON WAITLIST' : 'JOIN WAITLIST'}
+                  DOWNLOAD
                 </span>
-                <span className="w-[28px] h-[28px] sm:w-[44px] sm:h-[44px] rounded-full bg-[#111] text-white flex items-center justify-center group-hover:rotate-90 group-hover:scale-105 transition-transform duration-300 shadow-xl">
-                  {waitlistEntry ? (
-                    <Check className="w-3.5 h-3.5 sm:w-5 sm:h-5 stroke-[2.5] text-[#5EEAD4]" />
-                  ) : (
-                    <Plus className="w-3.5 h-3.5 sm:w-5 sm:h-5 stroke-[2.5]" />
-                  )}
+                <span className="w-[28px] h-[28px] sm:w-[44px] sm:h-[44px] rounded-full bg-[#111] text-white flex items-center justify-center group-hover:scale-105 transition-transform duration-300 shadow-xl">
+                  <Download className="w-3.5 h-3.5 sm:w-5 sm:h-5 stroke-[2.5]" />
                 </span>
-              </button>
+              </a>
             </header>
 
             {/* Product description directly under the giant word */}
@@ -600,46 +599,34 @@ export const App: React.FC = () => {
 
             </div>
 
-            {/* Inline Email Waitlist Field (Single email section — all CTAs scroll here) */}
+            {/* Hero Download Options: Microsoft Store & Direct .exe */}
             <div
               id="waitlist-input"
-              className="relative z-20 max-w-[620px] w-full mx-auto px-4 sm:px-8 pt-5 sm:pt-8 pb-8 sm:pb-12 scroll-mt-24"
+              className="relative z-20 max-w-[660px] w-full mx-auto px-4 sm:px-8 pt-5 sm:pt-8 pb-8 sm:pb-12 scroll-mt-24 flex flex-col items-center gap-3.5"
             >
-              {waitlistEntry ? (
-                <div className="h-[48px] sm:h-[58px] rounded-full bg-white text-[#111] shadow-[0_10px_34px_rgba(0,0,0,0.28)] flex items-center justify-center gap-2 px-4 sm:px-6 font-cond font-extrabold text-[14px] sm:text-[18px] tracking-[0.04em]">
-                  <Check className="w-4 h-4 sm:w-5 sm:h-5 stroke-[3] text-[#2B948B] shrink-0" />
-                  <span className="truncate">YOU&apos;RE ON THE LIST · PASS {waitlistEntry.ticket}</span>
-                </div>
-              ) : (
-                <form onSubmit={handleWaitlistSubmit} noValidate>
-                  <div className="flex items-center h-[48px] sm:h-[58px] rounded-full bg-white shadow-[0_10px_34px_rgba(0,0,0,0.28)] p-1 sm:p-1.5 overflow-hidden">
-                    <input
-                      ref={waitlistInputRef}
-                      type="email"
-                      autoComplete="email"
-                      value={waitlistEmail}
-                      onChange={(e) => {
-                        setWaitlistEmail(e.target.value)
-                        if (waitlistError) setWaitlistError(null)
-                      }}
-                      placeholder="Enter your email"
-                      aria-label="Email address"
-                      className="waitlist-pill-input flex-1 min-w-0 h-full bg-white pl-4 sm:pl-6 pr-2 sm:pr-3 text-[#111] placeholder:text-[#8A8A8A] font-cond font-bold text-[15px] sm:text-[18px] tracking-[0.02em] outline-none border-0"
-                    />
-                    <button
-                      type="submit"
-                      className="h-full px-4 sm:px-6 rounded-full bg-[#111] hover:bg-[#2B948B] text-white font-cond font-extrabold text-[12px] sm:text-[15px] tracking-[0.07em] whitespace-nowrap transition-colors shrink-0"
-                    >
-                      JOIN WAITLIST
-                    </button>
-                  </div>
-                  {waitlistError && (
-                    <p className="mt-2.5 text-center font-cond font-bold text-[14px] text-white/95 drop-shadow">
-                      {waitlistError}
-                    </p>
-                  )}
-                </form>
-              )}
+              <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-center gap-3 w-full sm:w-auto">
+                <a
+                  href={MS_STORE_URL || '/downloads'}
+                  {...(MS_STORE_URL ? { target: '_blank', rel: 'noopener noreferrer' } : {})}
+                  aria-label="Get Frictioneer from Microsoft Store"
+                  className="inline-flex justify-center"
+                >
+                  <MicrosoftStoreBadge variant="dark" className="w-full sm:w-auto justify-center shadow-[0_10px_30px_rgba(0,0,0,0.35)]" />
+                </a>
+                <a
+                  href="/downloads"
+                  className="h-[52px] px-6 rounded-[8px] bg-white hover:bg-[#ECEEF2] text-[#0A0A0B] font-semibold text-[15px] inline-flex items-center justify-center gap-2.5 shadow-[0_10px_30px_rgba(0,0,0,0.3)] transition-colors whitespace-nowrap"
+                >
+                  <Download className="w-4 h-4 shrink-0 stroke-[2.5]" />
+                  <span>Direct .exe Download</span>
+                </a>
+              </div>
+              <a
+                href="/downloads"
+                className="text-[12.5px] font-medium text-white/80 hover:text-white transition-colors"
+              >
+                View all releases &amp; older versions →
+              </a>
             </div>
 
             {/* MASSIVE FRICTIONEER IDE DASHBOARD — BRIDGES FROM HERO INTO SECTION 2 */}
@@ -1101,22 +1088,20 @@ export const App: React.FC = () => {
                     </div>
                     <div className="flex justify-between">
                       <span>PUBLIC DOWNLOAD</span>
-                      <span>WAITLIST ONLY</span>
+                      <span>AVAILABLE NOW</span>
                     </div>
                     <div className="flex justify-between items-baseline pt-1 text-[#111] font-black text-[26px] leading-none">
                       <span>PASS</span>
-                      <span>{waitlistEntry ? waitlistEntry.ticket : 'WAVE 01'}</span>
+                      <span>FREE</span>
                     </div>
                   </div>
 
-                  <button
-                    onClick={() =>
-                      waitlistEntry ? setWaitlistSuccessOpen(true) : scrollToWaitlistInput()
-                    }
+                  <a
+                    href="/downloads"
                     className="mt-4 w-full h-[42px] bg-[#111] hover:bg-[#2B948B] text-white font-extrabold text-[14px] tracking-[0.08em] flex items-center justify-center transition-colors"
                   >
-                    {waitlistEntry ? 'VIEW MY PASS' : 'RESERVE EARLY ACCESS →'}
-                  </button>
+                    DOWNLOAD FOR WINDOWS →
+                  </a>
 
                   <div className="receipt-barcode mt-4" />
                   <div className="mt-2.5 text-center text-[11px] font-bold tracking-[0.1em] text-[#444]">
