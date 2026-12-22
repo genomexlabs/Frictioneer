@@ -20,8 +20,11 @@ const BACKEND_URL = (
   import.meta.env.VITE_BACKEND_URL || 'https://frictioneer.onrender.com'
 ).replace(/\/+$/, '')
 
-// Optional Microsoft Store listing URL (set VITE_MS_STORE_URL in Vercel once live)
-const MS_STORE_URL = (import.meta.env.VITE_MS_STORE_URL || '').trim()
+// Microsoft Store listing URL (override with VITE_MS_STORE_URL in Vercel if needed)
+const MS_STORE_URL = (
+  import.meta.env.VITE_MS_STORE_URL ||
+  'https://apps.microsoft.com/detail/9nk76bnflwgc?hl=en-US&gl=US'
+).trim()
 
 interface GitHubAsset {
   id: number

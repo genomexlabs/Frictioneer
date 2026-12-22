@@ -34,7 +34,10 @@ import {
 
 // Form ID comes from the environment (Vercel: VITE_FORMSPARK_FORM_ID). Never hardcoded.
 const FORMSPARK_FORM_ID = import.meta.env.VITE_FORMSPARK_FORM_ID || ''
-const MS_STORE_URL = (import.meta.env.VITE_MS_STORE_URL || '').trim()
+const MS_STORE_URL = (
+  import.meta.env.VITE_MS_STORE_URL ||
+  'https://apps.microsoft.com/detail/9nk76bnflwgc?hl=en-US&gl=US'
+).trim()
 import {
   type WaitlistEntry,
   type WaitlistRole,
